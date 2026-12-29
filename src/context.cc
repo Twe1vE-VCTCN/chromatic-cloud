@@ -21,6 +21,7 @@
 #include "./hooks/blink_parse_html_manipulator.h"
 #include "./hooks/disable-integrity.h"
 #include "./hooks/wait_for_module_load.h"
+#include "./http/fs_server.h"
 
 namespace chromatic {
 std::unique_ptr<context> context::current = nullptr;
@@ -328,6 +329,10 @@ void context::init_context() {
     }
 
     ELOGFMT(INFO, "Chromatic v0.0.0, initialized as renderer process.");
+
+    // The CloudMusic launcher main process exits shortly after spawning the
+    // CEF renderer, so the local filesystem bridge must live in the renderer.
+    http::start_fs_server();
 
     ELOGFMT(INFO, "Config loaded: {}", config::current->dump_config());
 
