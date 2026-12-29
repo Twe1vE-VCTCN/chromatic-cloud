@@ -1,7 +1,7 @@
 <div align=center>
 <img src=https://github.com/user-attachments/assets/4e0d0de3-c117-44e0-aed5-f95eaac33ba7 width=200/>
-<h1>chromatic</h1>
-<h5>Universal modifier for Chromium/V8 | 广谱注入 Chromium/V8 的通用修改器</h5>  
+<h1>Chromatic Cloud</h1>
+<h5>Chromium/V8 modifier for NetEase Cloud Music | 网易云音乐定制版 Chromium/V8 修改器</h5>  
 </div>
 
 > [!NOTE]
@@ -19,9 +19,9 @@
 > Both English and Chinese issues are accepted.
 > Issue 中使用中文或英文均可
 
-## 本分支说明
+## 项目说明
 
-本项目基于 [std-microblock/chromatic](https://github.com/std-microblock/chromatic) 继续开发，重点适配 **网易云音乐 PC 客户端（CEF 72 / Chromium 72）**，提供开箱即用的注入包并修复了首屏 HTML 改写 hook 的时机问题。详见下方「CEF 72 Hook 修复」与「网易云音乐专用包」。
+**Chromatic Cloud**（仓库 `chromatic-cloud`，原仓库名 `chromatic`）基于 [std-microblock/chromatic](https://github.com/std-microblock/chromatic) 继续开发，重点适配 **网易云音乐 PC 客户端（CEF 72 / Chromium 72）**，提供开箱即用的注入包并修复了首屏 HTML 改写 hook 的时机问题。详见下方「CEF 72 Hook 修复」与「网易云音乐专用包」。
 
 ## 文档/使用方法
 
@@ -122,5 +122,5 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 - 本项目基于 **[std-microblock/chromatic](https://github.com/std-microblock/chromatic)** 继续开发，原项目 README、核心架构与上游源码的版权归原作者 `std-microblock` 及上游贡献者所有。
 - 上游当前 `master` 分支**未附带 LICENSE 文件**（GitHub 仓库 `license` 字段为空）；同一仓库的 `v2` 分支（BetterNCM 代码存档）采用 **GNU General Public License Version 3 (GPL-3.0)**。
 - 本项目据此沿用 **GPL-3.0** 发布，完整许可文本见根目录 [LICENSE](LICENSE)（逐字沿用上游 `v2` 分支的 GPL-3.0 原文）。本分支新增的 CEF 72 hook 修复、网易云音乐专用包与相关文档同样按 GPL-3.0 提供。
-- 按 GPL-3.0 第 5 条要求：本仓库为修改版本，并保留了上游来源声明；软件按「现状」提供，不附带任何明示或默示担保。
+- 按 GPL-3.0 第 5 条要求：本项目更名为 Chromatic Cloud 以显著区别于上游，保留了上游来源声明；软件按「现状」提供，不附带任何明示或默示担保。
 - `deps/` 下的第三方依赖（blook、cpp-ipc、Zydis 等）各自遵循其原有许可证。若上游后续补充或变更许可条款，相关上游代码的许可以其正式声明为准。
