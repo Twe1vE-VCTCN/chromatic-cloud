@@ -17,18 +17,25 @@
 | 文件 | 说明 |
 | --- | --- |
 | `run.bat` | **推荐**。启动中文 GUI 启动器，点击「启动并注入」即可 |
-| `run-console.bat` | 控制台启动器，便于查看注入与脚本日志 |
+| `run-console.bat` | 控制台启动器，便于查看注入与脚本日志；目标路径在批处理内的 `--exe` 参数中指定 |
 | `chromatic.dll` | 注入内核（CEF 72 适配版） |
 | `chromatic-launcher.exe` / `chromatic-loader.exe` | GUI / 控制台加载器 |
-| `config.ini` | 目标程序路径与加载参数，默认 `H:\Program Files\NetEase\CloudMusic\cloudmusic.exe` |
+| `config.ini` | GUI 启动器读写的目标路径与加载参数，默认指向本机网易云音乐客户端 |
 | `symbols.json` | 预置符号缓存，保证首次运行即热启动 |
 | `scripts/example.js` | 示例改造脚本（左上角悬浮角标） |
 
 使用步骤：
 
-1. 若网易云音乐安装路径不是 `H:\Program Files\NetEase\CloudMusic\cloudmusic.exe`，先修改 `config.ini` 中的 `target=`。
-2. 双击 `run.bat` 打开中文 GUI，点击「启动并注入」（需要管理员权限时请允许）。
-3. 每次启动时，脚本会自动把 `scripts\*.js` 与 `symbols.json` 同步到 `%USERPROFILE%\.chromatic\cloudmusic.exe\`，因此只需编辑包内的 `scripts\example.js` 即可生效。
+1. 双击 `run.bat` 打开中文 GUI 启动器。
+2. 在「目标程序」一栏确认或点击「浏览…」选择网易云音乐的 `cloudmusic.exe`，路径会自动保存到包内 `config.ini` 的 `target=` 项；也可以直接编辑 `config.ini`。
+3. 点击「启动并注入」，按提示允许管理员权限。网易云音乐主界面左上角出现「Chromatic Cloud · CloudMusic」角标即表示注入成功。
+4. 每次启动时，批处理都会把包内的 `.js` 脚本与 `symbols.json` 同步到用户目录，因此只需修改包内 `scripts` 目录中的脚本即可生效。同步目标目录为：
+
+```text
+%USERPROFILE%\.chromatic\cloudmusic.exe\
+```
+
+> 若改用 `run-console.bat`，注意它的目标路径写死在批处理最后一行的 `--exe` 参数里，不读取 `config.ini`；安装路径不同时请直接修改该行。
 
 自定义脚本示例（见 `scripts/example.js`）：
 
