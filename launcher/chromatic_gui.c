@@ -227,7 +227,7 @@ static void save_config(void) {
     FILE *fp = _wfopen(path, L"w");
     if (!fp) return;
     fprintf(fp,
-        "# chromatic 启动器配置（UTF-8，由图形界面自动保存）\n"
+        "# Chromatic Cloud 启动器配置（UTF-8，由图形界面自动保存）\n"
         "# 修改后可直接运行 run.bat，或双击 chromatic-launcher.exe\n\n"
         "target=%s\n"
         "args=%s\n"

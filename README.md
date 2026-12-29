@@ -15,7 +15,7 @@
 
 ### 网易云音乐专用包（开箱即用）
 
-目录：`dist/chromatic-cloudmusic/`
+目录：`dist/chromatic-cloud/`
 
 | 文件 | 说明 |
 | --- | --- |
@@ -31,7 +31,7 @@
 
 1. 双击 `run.bat` 打开中文 GUI 启动器。
 2. 在「目标程序」一栏确认或点击「浏览…」选择网易云音乐的 `cloudmusic.exe`，路径会自动保存到包内 `config.ini` 的 `target=` 项；也可以直接编辑 `config.ini`。
-3. 点击「启动并注入」，按提示允许管理员权限。网易云音乐主界面左上角出现「Chromatic Cloud · CloudMusic」角标即表示注入成功。
+3. 点击「启动并注入」，按提示允许管理员权限。网易云音乐主界面左上角出现「Chromatic Cloud」角标即表示注入成功。
 4. 每次启动时，批处理都会把包内的 `.js` 脚本与 `symbols.json` 同步到用户目录，因此只需修改包内 `scripts` 目录中的脚本即可生效。同步目标目录为：
 
 ```text
@@ -48,7 +48,7 @@ import { chrome } from "chromatic"
 chrome.blink.add_blink_parse_html_manipulator(html => {
     if (!html.includes("<body") || !html.includes("</html>")) return html
     if (html.includes("data-my-mod")) return html
-    return html.replace("<body", `<div data-my-mod="1">Hello Chromatic</div><body`)
+    return html.replace("<body", `<div data-my-mod="1">Hello Chromatic Cloud</div><body`)
 })
 ```
 
@@ -99,7 +99,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
             border: 1px solid rgba(16, 185, 129, 0.45);
             border-radius: 999px; backdrop-filter: blur(12px);
             z-index: 2147483647; pointer-events: none;
-        ">Chromatic Cloud · CloudMusic</div>
+        ">Chromatic Cloud</div>
         <body`)
 })
 ```
