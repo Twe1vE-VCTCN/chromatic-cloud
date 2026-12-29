@@ -13,7 +13,9 @@ cl /nologo /utf-8 /O2 /MT /W3 chromatic_loader.c loader_core.c /link /SUBSYSTEM:
 if errorlevel 1 goto fail
 
 echo === Building GUI launcher ===
-cl /nologo /utf-8 /O2 /MT /W3 chromatic_gui.c loader_core.c /link /SUBSYSTEM:WINDOWS /OUT:chromatic-launcher.exe
+rc /nologo /fo icon.res icon.rc
+if errorlevel 1 goto fail
+cl /nologo /utf-8 /O2 /MT /W3 chromatic_gui.c loader_core.c icon.res /link /SUBSYSTEM:WINDOWS /OUT:chromatic-launcher.exe
 if errorlevel 1 goto fail
 
 echo ALL_BUILD_OK

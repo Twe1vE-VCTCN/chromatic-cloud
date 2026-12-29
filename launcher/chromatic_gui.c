@@ -766,7 +766,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nCmdS
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = WndProc;
     wc.hInstance = hInst;
-    wc.hIcon = LoadIconW(NULL, IDI_APPLICATION);
+    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wc.hbrBackground = g_brushBg;
     wc.lpszClassName = L"ChromaticLauncherGUI";
@@ -775,7 +775,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nCmdS
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
     int ww = 900, wh = 640;
     int x = (sw - ww) / 2, y = (sh - wh) / 2;
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"chromatic 启动器",
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Chromatic Cloud 启动器",
                                 WS_OVERLAPPEDWINDOW, x, y, ww, wh,
                                 NULL, NULL, hInst, NULL);
     if (!hwnd) return 1;

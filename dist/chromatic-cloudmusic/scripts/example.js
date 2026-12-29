@@ -21,6 +21,6 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
             backdrop-filter: blur(12px);
             z-index: 2147483647;
             pointer-events: none;
-        ">Chromatic · CloudMusic</div>
+        ">Chromatic Cloud · CloudMusic</div>
         <body`)
 })
