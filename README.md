@@ -6,7 +6,7 @@
 
 ## 项目说明
 
-**Chromatic Cloud**（仓库 `chromatic-cloud`，原仓库名 `chromatic`）基于 [std-microblock/chromatic](https://github.com/std-microblock/chromatic) 继续开发，重点适配 **网易云音乐 PC 客户端（CEF 72 / Chromium 72）**，提供开箱即用的注入包并修复了首屏 HTML 改写 hook 的时机问题。详见下方「CEF 72 Hook 修复」与「网易云音乐专用包」。
+**Chromatic Cloud**（仓库 `chromatic-cloud`）基于 [std-microblock/chromatic](https://github.com/std-microblock/chromatic) 继续开发，重点适配 **网易云音乐 PC 客户端（CEF 72 / Chromium 72）**，提供开箱即用的注入包并修复了首屏 HTML 改写 hook 的时机问题。详见下方「CEF 72 Hook 修复」与「网易云音乐专用包」。
 
 ## 文档/使用方法
 
