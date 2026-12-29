@@ -25,14 +25,17 @@
 | `chromatic-launcher.exe` / `chromatic-loader.exe` | GUI / 控制台加载器 |
 | `config.ini` | GUI 启动器读写的目标路径与加载参数，默认指向本机网易云音乐客户端 |
 | `symbols.json` | 预置符号缓存，保证首次运行即热启动 |
-| `scripts/example.js` | 示例改造脚本（左上角悬浮角标） |
+| `scripts/00_plugin_host.js` | BetterNCM 兼容插件宿主（读取 `plugins/` 并在主文档注入脚本/样式） |
+| `scripts/example.js` | 宿主脚本示例（默认注释禁用） |
+| `plugins/` | 内置插件（`cc-core`、`ui-cleaner`、`theme-tweak`），manifest 格式兼容 BetterNCM |
+| `packages/` | 放置 BetterNCM `.plugin` ZIP 包，启动时自动解压到 `plugins_runtime/` |
 
 使用步骤：
 
 1. 双击 `run.bat` 打开中文 GUI 启动器。
 2. 在「目标程序」一栏确认或点击「浏览…」选择网易云音乐的 `cloudmusic.exe`，路径会自动保存到包内 `config.ini` 的 `target=` 项；也可以直接编辑 `config.ini`。
-3. 点击「启动并注入」，按提示允许管理员权限。网易云音乐主界面左上角出现「Chromatic Cloud」角标即表示注入成功。
-4. 每次启动时，批处理都会把包内的 `.js` 脚本与 `symbols.json` 同步到用户目录，因此只需修改包内 `scripts` 目录中的脚本即可生效。同步目标目录为：
+3. 点击「启动并注入」，按提示允许管理员权限。网易云音乐主界面顶部出现「Chromatic Cloud」角标即表示注入成功；点击角标可打开插件管理面板。
+4. 每次启动时，批处理都会把包内的 `scripts\*.js`、`plugins\`、`packages\` 与 `symbols.json` 同步到用户目录，因此只需修改包内对应目录即可生效。同步目标目录为：
 
 ```text
 %USERPROFILE%\.chromatic\cloudmusic.exe\
@@ -52,7 +55,46 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 })
 ```
 
-> 提示：处理 HTML 分片时请同时判断 `<body` 与 `</html>`，并用自定义属性去重，避免重复插入。
+> 提示：处理 HTML 分片时请同时判断 `<body` 与 `</html>`，并用自定义属性去重，避免重复插入。`import { chrome, fs, infra } from "chromatic"` 中的 `fs` 提供 `data_dir()`、`read_text()`、`write_text()`、`list()`、`is_dir()`、`file_size()`、`create_dir()`、`remove()`、`extract_zip()` 等宿主侧文件能力。
+
+### 插件系统（兼容 BetterNCM 1.3.4）
+
+参考 [BetterNCM v2 存档](https://github.com/std-microblock/chromatic/tree/v2) 与 [1.3.4 Release](https://github.com/std-microblock/chromatic/releases/tag/1.3.4)，本分支实现了 BetterNCM 风格的插件加载、生命周期与插件源列表：
+
+- **插件目录**（位于 `%USERPROFILE%\.chromatic\cloudmusic.exe\`）：
+  - `plugins\`：由 `run.bat` 从交付包同步的内置插件；
+  - `plugins_dev\`：开发用插件目录，不会被同步覆盖；
+  - `packages\`：放入 BetterNCM `.plugin` ZIP 包，启动时通过 Windows 自带 `tar.exe` 解压到 `plugins_runtime\`（按文件大小 stamp 缓存，未变化不重复解压）；
+  - `disabled.json`：JSON 字符串数组，列出要禁用的插件 `slug` 或 `name`。
+- **manifest.json 示例**：
+
+```json
+{
+  "manifest_version": 1,
+  "name": "My Plugin",
+  "slug": "my-plugin",
+  "version": "0.1.0",
+  "betterncm_version": ">=1.3.4",
+  "author": "Your Name",
+  "description": "插件说明",
+  "injects": {
+    "Main": [
+      { "file": "style.css" },
+      { "file": "main.js" }
+    ]
+  }
+}
+```
+
+- **页面内 API**：`betterncm`（`version`、`plugins`、`sources`、`app.getDataPath()`）、`loadedPlugins`、每个插件作用域内的 `plugin.onLoad(fn)`、`plugin.onConfig(fn)`、`plugin.onAllPluginsLoaded(fn)`、`plugin.onUnload(fn)`；`onLoad` 的 `this` 指向插件对象，可用 `this.mainPlugin` 导出接口供其他插件访问。
+- **内置插件**：
+  - `cc-core`：悬浮角标与插件管理面板（已安装插件、设置入口、本次会话停用、BetterNCM 1.3.4 插件源列表）；
+  - `ui-cleaner`：隐藏客户端更新提示与推广横幅，不改动付费/版权内容，可在设置中开关；
+  - `theme-tweak`：自定义角标/面板强调色与侧栏毛玻璃强度，演示 `plugin.onConfig`；
+  - `hello-cloud.plugin`（`packages/`）：示例 `.plugin` 包，按 `Ctrl+Alt+C` 显示已加载插件数。
+- **插件市场源列表**：沿用 1.3.4「换源」后的官方源（腾讯云热更新 `sources.json`、GitHub Packed Plugins 两个地址、GitCode 镜像、BetterNCM API），可在面板「插件源 (1.3.4)」标签查看。
+
+> 已知限制：插件 JS 运行在网易云音乐 CEF 页面上下文中，可使用标准 DOM API；完整的 `betterncm.fs` 文件系统桥目前仅在宿主侧 QuickJS 脚本（`scripts/*.js`）中通过 `fs` 模块提供，页面插件的 `betterncm.fs` 会抛出未实现提示。
 
 ### 从源码构建
 
@@ -80,29 +122,9 @@ xmake b chromatic
 
 效果验证：HTML 由 12271 字节改写为 12807 字节，`Processed 1 manipulators` 正常触发，左上角角标可见。当网易云音乐升级导致 `libcef.dll` 的 `.text` CRC32 变化时，缓存会自动失效并重新计算偏移。
 
-## 示例效果
+## 实测效果
 
-交付包内置的 `scripts/example.js` 会在网易云音乐主界面左上角注入一个半透明角标，用于验证 HTML 改写链路已生效：
-
-```javascript
-import { chrome } from "chromatic"
-
-chrome.blink.add_blink_parse_html_manipulator(html => {
-    if (!html.includes("<body") || !html.includes("</html>")) return html
-    if (html.includes("data-chromatic-badge")) return html
-
-    return html.replace("<body", `
-        <div data-chromatic-badge="1" style="
-            position: fixed; left: 12px; top: 10px;
-            padding: 6px 14px; font: 12px/1.4 'Microsoft YaHei', sans-serif;
-            color: #ecfdf5; background: rgba(16, 185, 129, 0.22);
-            border: 1px solid rgba(16, 185, 129, 0.45);
-            border-radius: 999px; backdrop-filter: blur(12px);
-            z-index: 2147483647; pointer-events: none;
-        ">Chromatic Cloud</div>
-        <body`)
-})
-```
+`dist/chromatic-cloud/` 实跑日志显示：`Injected 4 plugins into main document` 在 hook 安装完成后约 90 ms 触发，`Processed 1 manipulators` 正常执行；界面中「Chromatic Cloud」角标、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。
 
 ## 来源与许可 / Attribution & License
 

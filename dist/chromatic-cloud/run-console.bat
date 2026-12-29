@@ -1,8 +1,11 @@
 @echo off
 chcp 65001 >nul
-set "SCRIPTS=%USERPROFILE%\.chromatic\cloudmusic.exe\scripts"
+set "DATA=%USERPROFILE%\.chromatic\cloudmusic.exe"
+set "SCRIPTS=%DATA%\scripts"
 if not exist "%SCRIPTS%" mkdir "%SCRIPTS%"
 copy /Y "%~dp0scripts\*.js" "%SCRIPTS%\" >nul 2>&1
-if exist "%~dp0symbols.json" copy /Y "%~dp0symbols.json" "%USERPROFILE%\.chromatic\cloudmusic.exe\symbols.json" >nul 2>&1
+if exist "%~dp0plugins\" xcopy /E /I /Y "%~dp0plugins\*" "%DATA%\plugins\" >nul 2>&1
+if exist "%~dp0packages\" xcopy /E /I /Y "%~dp0packages\*" "%DATA%\packages\" >nul 2>&1
+if exist "%~dp0symbols.json" copy /Y "%~dp0symbols.json" "%DATA%\symbols.json" >nul 2>&1
 "%~dp0chromatic-loader.exe" --exe "H:\Program Files\NetEase\CloudMusic\cloudmusic.exe"
 pause

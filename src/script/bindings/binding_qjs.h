@@ -3,6 +3,7 @@
 
 #pragma once
 #include "binding_types.h"
+#include "binding_fs.h"
 #include "quickjspp.hpp"
 
 template <typename T>
@@ -116,5 +117,7 @@ inline void bindAll(qjs::Context::Module &mod) {
     js_bind<chromatic::js::chrome::blink::blink_parse_manipulate_context>::bind(mod);
 
     js_bind<chromatic::js::infra>::bind(mod);
+
+    js_bind<chromatic::js::fs>::bind(mod);
 
 }

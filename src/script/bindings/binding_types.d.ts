@@ -30,5 +30,21 @@ export class infra {
      */
     static log(msg: qjs.rest<string>): void
 }
+export class fs {
+	/** %USERPROFILE%\.chromatic\<exe>\ */
+	static data_dir(): string
+	/** Directory of the host executable */
+	static exe_dir(): string
+	static read_text(path: string): string | undefined
+	static write_text(path: string, content: string): boolean
+	static exists(path: string): boolean
+	static is_dir(path: string): boolean
+	static file_size(path: string): number
+	static list(path: string): string[]
+	static create_dir(path: string): boolean
+	static remove(path: string): boolean
+	/** Extract a BetterNCM .plugin ZIP archive using Windows bsdtar */
+	static extract_zip(zip_path: string, dest_dir: string): boolean
+}
 }
 

@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "name": "主题与强调色",
+  "slug": "theme-tweak",
+  "version": "0.1.0",
+  "betterncm_version": ">=1.3.4",
+  "author": "Chromatic Cloud",
+  "description": "自定义 Chromatic Cloud 角标/面板强调色与侧栏毛玻璃强度（设置面板实时生效）",
+  "type": "extension",
+  "injects": {
+    "Main": [
+      { "file": "main.js" }
+    ]
+  }
+}

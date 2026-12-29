@@ -1,26 +1,15 @@
-// 网易云音乐专用示例：在 CEF 页面左上角加一个 "Chromatic" 悬浮角标
-// 由 run.bat 自动同步到 %USERPROFILE%\.chromatic\cloudmusic.exe\scripts\ 并热加载
-import { chrome } from "chromatic"
-
-chrome.blink.add_blink_parse_html_manipulator(html => {
-    // 只在完整 HTML 文档且尚未注入过时处理，避免分片 HTML 重复插入
-    if (!html.includes("<body") || !html.includes("</html>")) return html
-    if (html.includes("data-chromatic-badge")) return html
-
-    return html.replace("<body", `
-        <div data-chromatic-badge="1" style="
-            position: fixed;
-            left: 12px;
-            top: 10px;
-            padding: 6px 14px;
-            font: 12px/1.4 'Microsoft YaHei', sans-serif;
-            color: #ecfdf5;
-            background: rgba(16, 185, 129, 0.22);
-            border: 1px solid rgba(16, 185, 129, 0.45);
-            border-radius: 999px;
-            backdrop-filter: blur(12px);
-            z-index: 2147483647;
-            pointer-events: none;
-        ">Chromatic Cloud</div>
-        <body`)
-})
+// Chromatic Cloud 宿主脚本示例（默认不启用）
+//
+// scripts/*.js 运行在 Chromatic Cloud 的 QuickJS 主进程脚本引擎中，可用于
+// 编写比页面插件更底层的逻辑；BetterNCM 风格的功能插件请放在 plugins/ 目录
+// 或 packages/*.plugin 中（参见 plugins/cc-core、plugins/ui-cleaner）。
+//
+// 取消下面注释即可注册一个 HTML 改写器：
+//
+// import { chrome, fs, infra } from "chromatic"
+//
+// chrome.blink.add_blink_parse_html_manipulator(html => {
+//     if (!html.includes("<body") || !html.includes("</html>")) return html
+//     infra.log("data dir:", fs.data_dir())
+//     return html.replace("<body", `<div data-cc-sample="1">Demo</div><body`)
+// })

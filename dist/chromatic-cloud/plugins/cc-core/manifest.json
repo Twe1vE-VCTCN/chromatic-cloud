@@ -1,0 +1,16 @@
+{
+  "manifest_version": 1,
+  "name": "Chromatic Cloud Core",
+  "slug": "cc-core",
+  "version": "0.2.0",
+  "betterncm_version": ">=1.3.4",
+  "author": "Chromatic Cloud",
+  "description": "核心角标、插件管理面板与 BetterNCM 1.3.4 插件源列表",
+  "type": "dependency",
+  "injects": {
+    "Main": [
+      { "file": "main.css" },
+      { "file": "main.js" }
+    ]
+  }
+}
