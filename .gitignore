@@ -1,0 +1,5 @@
+build
+.xmake
+*.obj
+*.log
+launcher/*.exe
