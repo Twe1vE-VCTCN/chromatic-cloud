@@ -12,7 +12,10 @@ const CC_SKIN_DEFAULTS = {
   glassAlpha: 0.16,
   navAlpha: 0.42,
   lyricBlur: 20,
-  lyricAlpha: 0.22
+  lyricAlpha: 0.22,
+  barGlass: "dark",
+  navGlass: "dark",
+  lyricGlass: "dark"
 }
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
 const VIDEO_RE = /\.(mp4|webm|mov|mkv|ogg|ogv)$/i
@@ -47,6 +50,9 @@ function sanitize(raw) {
   if (raw.navAlpha !== undefined) out.navAlpha = Math.max(0.1, Math.min(0.95, Number(raw.navAlpha) || 0.42))
   if (raw.lyricBlur !== undefined) out.lyricBlur = Math.max(0, Math.min(48, Number(raw.lyricBlur) || 0))
   if (raw.lyricAlpha !== undefined) out.lyricAlpha = Math.max(0.05, Math.min(0.7, Number(raw.lyricAlpha) || 0.22))
+  if (raw.barGlass === "dark" || raw.barGlass === "light") out.barGlass = raw.barGlass
+  if (raw.navGlass === "dark" || raw.navGlass === "light") out.navGlass = raw.navGlass
+  if (raw.lyricGlass === "dark" || raw.lyricGlass === "light") out.lyricGlass = raw.lyricGlass
   return out
 }
 
@@ -130,15 +136,30 @@ function applyVars() {
   // Set on :root so the fixed playback bar (a sibling of the background layer)
   // inherits the acrylic glass variables too.
   const root = document.documentElement
+  const glassAlpha = cfg.glassAlpha == null ? 0.16 : cfg.glassAlpha
+  const lyricAlpha = cfg.lyricAlpha == null ? 0.22 : cfg.lyricAlpha
   root.style.setProperty("--cc-skin-fit", cfg.fit || "cover")
   root.style.setProperty("--cc-skin-blur", (cfg.blur || 0) + "px")
   root.style.setProperty("--cc-skin-opacity", String(cfg.opacity == null ? 1 : cfg.opacity))
   root.style.setProperty("--cc-skin-shade", String(cfg.shade == null ? 0.35 : cfg.shade))
   root.style.setProperty("--cc-skin-glass-blur", (cfg.glassBlur == null ? 32 : cfg.glassBlur) + "px")
-  root.style.setProperty("--cc-skin-glass-alpha", String(cfg.glassAlpha == null ? 0.16 : cfg.glassAlpha))
+  // Black glass needs a deeper tint than white glass to read as "dark" over a
+  // bright wallpaper (the raw slider value is too sheer on its own).
+  root.style.setProperty("--cc-skin-glass-alpha", String(glassAlpha))
+  root.style.setProperty("--cc-skin-glass-alpha-top", String(Math.min(1, glassAlpha + 0.08)))
+  root.style.setProperty("--cc-skin-glass-alpha-dark", String(Math.min(0.95, glassAlpha + 0.26)))
+  root.style.setProperty("--cc-skin-glass-alpha-light", String(Math.min(0.95, glassAlpha + 0.10)))
+  root.style.setProperty("--cc-skin-glass-alpha-light-top", String(Math.min(1, glassAlpha + 0.18)))
   root.style.setProperty("--cc-skin-nav-alpha", String(cfg.navAlpha == null ? 0.42 : cfg.navAlpha))
   root.style.setProperty("--cc-skin-lyric-blur", (cfg.lyricBlur == null ? 20 : cfg.lyricBlur) + "px")
-  root.style.setProperty("--cc-skin-lyric-alpha", String(cfg.lyricAlpha == null ? 0.22 : cfg.lyricAlpha))
+  root.style.setProperty("--cc-skin-lyric-alpha", String(lyricAlpha))
+  root.style.setProperty("--cc-skin-lyric-alpha-top", String(Math.min(1, lyricAlpha + 0.10)))
+  root.style.setProperty("--cc-skin-lyric-alpha-dark", String(Math.min(0.95, lyricAlpha + 0.22)))
+  root.style.setProperty("--cc-skin-lyric-alpha-light", String(Math.min(0.95, lyricAlpha + 0.10)))
+  // Glass tint direction (black glass / white glass), per surface.
+  root.setAttribute("data-cc-glass-bar", cfg.barGlass === "light" ? "light" : "dark")
+  root.setAttribute("data-cc-glass-nav", cfg.navGlass === "dark" ? "dark" : "light")
+  root.setAttribute("data-cc-glass-lyric", cfg.lyricGlass === "light" ? "light" : "dark")
 }
 
 function clearMedia() {
@@ -303,6 +324,84 @@ function group(title) {
   return el("div", { class: "cc-skin-group" }, title)
 }
 
+function segRow(label, value, options, onChange) {
+  const row = el("div", { class: "cc-skin-row" })
+  row.appendChild(el("span", {}, label))
+  const seg = el("div", { class: "cc-skin-seg" })
+  const buttons = {}
+  for (const opt of options) {
+    const val = opt[0]
+    const b = el("button", { type: "button" }, opt[1])
+    b.onclick = () => {
+      for (const k in buttons) buttons[k].classList.toggle("cc-on", k === val)
+      onChange(val)
+    }
+    if (val === value) b.classList.add("cc-on")
+    buttons[val] = b
+    seg.appendChild(b)
+  }
+  row.appendChild(seg)
+  return {
+    row,
+    setValue: v => {
+      for (const k in buttons) buttons[k].classList.toggle("cc-on", k === v)
+    }
+  }
+}
+
+// While the vinyl detail page is on screen (display != none, including its
+// slide-in/out transform), hide the home layers NetEase only hides after it
+// adds body.vinyl-mode. Otherwise the translucent page shows the home page
+// (and its header icons) through the background for a second or more.
+let vinylOn = false
+let vinylObserver = null
+let vinylTimer = null
+let vinylPending = false
+
+function syncVinyl() {
+  const vp = document.getElementById("vinyl-page-container")
+  let on = false
+  if (vp) {
+    const cs = getComputedStyle(vp)
+    on = cs.display !== "none" && cs.visibility !== "hidden"
+  }
+  if (on === vinylOn) return
+  vinylOn = on
+  if (on) document.documentElement.setAttribute("data-cc-vinyl", "1")
+  else document.documentElement.removeAttribute("data-cc-vinyl")
+}
+
+function scheduleVinylSync() {
+  if (vinylPending) return
+  vinylPending = true
+  const run = () => { vinylPending = false; syncVinyl() }
+  if (window.requestAnimationFrame) window.requestAnimationFrame(run)
+  else setTimeout(run, 16)
+}
+
+function startVinylWatch() {
+  if (vinylObserver || vinylTimer) return
+  syncVinyl()
+  if (window.MutationObserver) {
+    vinylObserver = new MutationObserver(scheduleVinylSync)
+    vinylObserver.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class"]
+    })
+  }
+  vinylTimer = setInterval(syncVinyl, 250)
+}
+
+function stopVinylWatch() {
+  if (vinylObserver) { vinylObserver.disconnect(); vinylObserver = null }
+  if (vinylTimer) { clearInterval(vinylTimer); vinylTimer = null }
+  vinylOn = false
+  vinylPending = false
+  document.documentElement.removeAttribute("data-cc-vinyl")
+}
+
 function buildSettings(container) {
   const box = el("div", { class: "cc-skin-box" })
 
@@ -361,7 +460,33 @@ function buildSettings(container) {
   box.appendChild(fitRow)
   box.appendChild(checkRow("视频静音循环播放", cfg.muted !== false, v => setConfig({ muted: v })))
 
+  const glassOptions = [["dark", "黑玻璃"], ["light", "白玻璃"]]
+  let allSeg, barSeg, navSeg, lyricSeg
+  const refreshAllSeg = () => {
+    const same = cfg.barGlass === cfg.navGlass && cfg.navGlass === cfg.lyricGlass
+    allSeg.setValue(same ? cfg.barGlass : "")
+  }
+
+  box.appendChild(group("深浅模式"))
+  const initialAll = (cfg.barGlass === cfg.navGlass && cfg.navGlass === cfg.lyricGlass) ? cfg.barGlass : ""
+  allSeg = segRow("全部玻璃", initialAll, glassOptions, v => {
+    barSeg.setValue(v)
+    navSeg.setValue(v)
+    lyricSeg.setValue(v)
+    setConfig({ barGlass: v, navGlass: v, lyricGlass: v })
+    refreshAllSeg()
+  })
+  box.appendChild(allSeg.row)
+  box.appendChild(el("div", { class: "cc-skin-note" },
+    "深浅指玻璃底色为黑还是白，不是不透明度；不透明度由各分区的滑块单独控制。"))
+
   box.appendChild(group("播放栏"))
+  barSeg = segRow("玻璃色调", cfg.barGlass, glassOptions, v => {
+    barSeg.setValue(v)
+    setConfig({ barGlass: v })
+    refreshAllSeg()
+  })
+  box.appendChild(barSeg.row)
   box.appendChild(sliderRow("模糊", 0, 48, 2, cfg.glassBlur == null ? 32 : cfg.glassBlur,
     v => v + "px", v => setConfig({ glassBlur: v })))
   box.appendChild(sliderRow("底色", 0.05, 0.7, 0.05,
@@ -369,11 +494,23 @@ function buildSettings(container) {
     v => Math.round(v * 100) + "%", v => setConfig({ glassAlpha: v })))
 
   box.appendChild(group("侧栏与搜索框"))
+  navSeg = segRow("玻璃色调", cfg.navGlass, glassOptions, v => {
+    navSeg.setValue(v)
+    setConfig({ navGlass: v })
+    refreshAllSeg()
+  })
+  box.appendChild(navSeg.row)
   box.appendChild(sliderRow("不透明度", 0.1, 0.95, 0.05,
     cfg.navAlpha == null ? 0.42 : cfg.navAlpha,
     v => Math.round(v * 100) + "%", v => setConfig({ navAlpha: v })))
 
   box.appendChild(group("歌词页"))
+  lyricSeg = segRow("玻璃色调", cfg.lyricGlass, glassOptions, v => {
+    lyricSeg.setValue(v)
+    setConfig({ lyricGlass: v })
+    refreshAllSeg()
+  })
+  box.appendChild(lyricSeg.row)
   box.appendChild(sliderRow("模糊", 0, 48, 2, cfg.lyricBlur == null ? 20 : cfg.lyricBlur,
     v => v + "px", v => setConfig({ lyricBlur: v })))
   box.appendChild(sliderRow("底色", 0.05, 0.7, 0.05,
@@ -397,6 +534,7 @@ window.__ccSkin = {
 plugin.onLoad(function () {
   loadConfig()
   apply()
+  startVinylWatch()
 })
 
 plugin.onConfig(function ({ container }) {
@@ -405,8 +543,12 @@ plugin.onConfig(function ({ container }) {
 
 plugin.onUnload(function () {
   clearMedia()
+  stopVinylWatch()
   document.documentElement.setAttribute("data-cc-skin-on", "0")
   document.body.setAttribute("data-cc-skin-on", "0")
+  document.documentElement.removeAttribute("data-cc-glass-bar")
+  document.documentElement.removeAttribute("data-cc-glass-nav")
+  document.documentElement.removeAttribute("data-cc-glass-lyric")
   if (layer) layer.remove()
   layer = null
   shade = null
