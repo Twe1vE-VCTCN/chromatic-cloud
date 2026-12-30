@@ -52,6 +52,32 @@ body[data-cc-skin-on="1"] [data-cc-skin-layer] {
   background: rgba(0, 0, 0, var(--cc-skin-shade, 0.35));
 }
 
+/* Acrylic playback bar: translucent, blurred, fine top highlight (mayflyTheme style).
+   Variables live on :root so fixed sibling elements can inherit them. */
+body[data-cc-skin-on="1"] footer[class*="Container_col456s"],
+body[data-cc-skin-on="1"] footer[class*="should-hide-under-vinyl-mode"] {
+  left: 12px !important;
+  right: 12px !important;
+  bottom: 10px !important;
+  width: auto !important;
+  border-radius: 14px !important;
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.07) 0%,
+    rgba(18, 20, 30, var(--cc-skin-glass-alpha, 0.16)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-top-color: rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.38),
+              inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+body[data-cc-skin-on="1"] [class*="DefaultBarWrapper_"],
+body[data-cc-skin-on="1"] #page_pc_mini_bar {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
 /* Settings UI (rendered inside cc-core plugin manager panel) */
 .cc-skin-box {
   display: flex;

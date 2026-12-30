@@ -7,7 +7,9 @@ const CC_SKIN_DEFAULTS = {
   shade: 0.35,
   opacity: 1,
   fit: "cover",
-  muted: true
+  muted: true,
+  glassBlur: 32,
+  glassAlpha: 0.16
 }
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
 const VIDEO_RE = /\.(mp4|webm|mov|mkv|ogg|ogv)$/i
@@ -37,6 +39,8 @@ function sanitize(raw) {
   if (raw.opacity !== undefined) out.opacity = Math.max(0.1, Math.min(1, Number(raw.opacity) || 1))
   if (raw.fit === "cover" || raw.fit === "contain") out.fit = raw.fit
   if (typeof raw.muted === "boolean") out.muted = raw.muted
+  if (raw.glassBlur !== undefined) out.glassBlur = Math.max(0, Math.min(48, Number(raw.glassBlur) || 0))
+  if (raw.glassAlpha !== undefined) out.glassAlpha = Math.max(0.05, Math.min(0.7, Number(raw.glassAlpha) || 0.16))
   return out
 }
 
@@ -117,11 +121,15 @@ function ensureLayer() {
 }
 
 function applyVars() {
-  if (!layer) return
-  layer.style.setProperty("--cc-skin-fit", cfg.fit || "cover")
-  layer.style.setProperty("--cc-skin-blur", (cfg.blur || 0) + "px")
-  layer.style.setProperty("--cc-skin-opacity", String(cfg.opacity == null ? 1 : cfg.opacity))
-  layer.style.setProperty("--cc-skin-shade", String(cfg.shade == null ? 0.35 : cfg.shade))
+  // Set on :root so the fixed playback bar (a sibling of the background layer)
+  // inherits the acrylic glass variables too.
+  const root = document.documentElement
+  root.style.setProperty("--cc-skin-fit", cfg.fit || "cover")
+  root.style.setProperty("--cc-skin-blur", (cfg.blur || 0) + "px")
+  root.style.setProperty("--cc-skin-opacity", String(cfg.opacity == null ? 1 : cfg.opacity))
+  root.style.setProperty("--cc-skin-shade", String(cfg.shade == null ? 0.35 : cfg.shade))
+  root.style.setProperty("--cc-skin-glass-blur", (cfg.glassBlur == null ? 32 : cfg.glassBlur) + "px")
+  root.style.setProperty("--cc-skin-glass-alpha", String(cfg.glassAlpha == null ? 0.16 : cfg.glassAlpha))
 }
 
 function clearMedia() {
@@ -344,9 +352,15 @@ function buildSettings(container) {
   muteRow.appendChild(document.createTextNode(" 视频静音循环播放"))
   box.appendChild(muteRow)
 
+  box.appendChild(sliderRow("播放栏模糊", 0, 48, 2, cfg.glassBlur == null ? 32 : cfg.glassBlur,
+    v => v + "px", v => setConfig({ glassBlur: v })))
+  box.appendChild(sliderRow("播放栏底色", 0.05, 0.7, 0.05,
+    cfg.glassAlpha == null ? 0.16 : cfg.glassAlpha,
+    v => Math.round(v * 100) + "%", v => setConfig({ glassAlpha: v })))
+
   box.appendChild(status)
   box.appendChild(el("div", { class: "cc-skin-note" },
-    "视频建议 WebM(VP9)，MP4 是否可解码取决于客户端内置编解码器；仅覆盖网页内容区，原生标题栏不变。不含 Wallpaper Engine 动态壁纸联动。"))
+    "播放栏为亚克力毛玻璃，底色越低越通透；视频建议 WebM(VP9)，MP4 是否可解码取决于客户端内置编解码器；仅覆盖网页内容区，原生标题栏不变。不含 Wallpaper Engine 动态壁纸联动。"))
 
   container.appendChild(box)
 }
