@@ -90,7 +90,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 - **插件加载方式**：宿主把 runtime、loader 与包装后的插件 CSS/JS 写入 `plugins_runtime/`，由本地 HTTP 桥注册静态挂载（`api.json` 中的 `static` 字段）；`BlinkParseHTMLManipulator` 只回传 `<script src=".../__cc_loader.js">` 一个标签，并在主文档 CSP 的 `script-src` 中放行当前 HTTP origin（网易云默认白名单不含 `127.0.0.1` 随机端口）。外部 loader 依次加载 `__cc_host.json`、runtime 与各插件资源，全部执行完毕后调用 `window.__ccRuntimeStart()` 触发 `onLoad` / `onAllPluginsLoaded`。这样避免大段内联 HTML 经 IPC 回传导致主进程 `__fastfail`（`0xC0000409`），同时保留每个插件独立的 `plugin` 作用域。
 - **内置插件**：
   - `cc-core`：悬浮角标与插件管理面板（已安装插件、设置入口、本次会话停用、BetterNCM 1.3.4 插件源列表）；
-  - `cc-skin`：自定义换肤，使用本地图片或视频作为主内容区背景，可调节模糊、暗化、不透明度、填充方式与视频静音循环；播放栏采用悬浮圆角亚克力毛玻璃（参考 mayflyTheme 的半透明磨砂质感，可调模糊度与底色通透度），设置保存在 `betterncm_config.json`，重启自动恢复（仅本地媒体，不含 Wallpaper Engine 动态壁纸联动）；
+  - `cc-skin`：自定义换肤，使用本地图片或视频作为主内容区背景，可调节模糊、暗化、不透明度、填充方式与视频静音循环；播放栏采用悬浮圆角亚克力毛玻璃（参考 mayflyTheme 的半透明磨砂质感，可调模糊度与底色通透度）；播放详情页（黑胶/歌词页）同样透出壁纸，以 `#VINYL_COVER_ELEMENT_ID` 的磨砂暗角遮罩与歌词文字阴影保证可读性，并独立调节「歌词页模糊 / 歌词页底色」；设置保存在 `betterncm_config.json`，重启自动恢复（仅本地媒体，不含 Wallpaper Engine 动态壁纸联动）；
   - `ui-cleaner`：隐藏客户端更新提示与推广横幅，不改动付费/版权内容，可在设置中开关；
   - `theme-tweak`：自定义角标/面板强调色与侧栏毛玻璃强度，演示 `plugin.onConfig`；
   - `hello-cloud.plugin`（`packages/`）：示例 `.plugin` 包，按 `Ctrl+Alt+C` 显示已加载插件数。
@@ -126,7 +126,7 @@ xmake b chromatic
 
 ## 实测效果
 
-`dist/chromatic-cloud/` 实跑日志显示：`Injected 6 plugins (8 assets) via HTTP loader` 在 hook 安装完成后触发，`Processed 1 manipulators` 正常执行，静态请求全部命中 `__cc_loader.js`、`__cc_host.json`、`__cc_runtime.js` 与 8 个插件资源；界面中「Chromatic Cloud」角标、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。页面内 `betterncm.fs` 的 `exists`、`mount_file`、`read_dir` 与 `/api/app/datapath` 均返回 200；`cc-skin` 图片背景 `<img data-cc-skin-media>` 解码显示（`naturalWidth=1280`），WebM 视频背景 `<video>` `readyState=4`、`videoWidth=640`、静音循环播放且 Range 请求返回 206；播放栏 `footer.Container_col456s` 计算样式为 `backdrop-filter: blur(32px) saturate(1.8)`、细边框与内高光、圆角 14px 悬浮玻璃条（高对比纹理壁纸下截图确认磨砂通透、按钮完整）。
+`dist/chromatic-cloud/` 实跑日志显示：`Injected 6 plugins (8 assets) via HTTP loader` 在 hook 安装完成后触发，`Processed 1 manipulators` 正常执行，静态请求全部命中 `__cc_loader.js`、`__cc_host.json`、`__cc_runtime.js` 与 8 个插件资源；界面中「Chromatic Cloud」角标、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。页面内 `betterncm.fs` 的 `exists`、`mount_file`、`read_dir` 与 `/api/app/datapath` 均返回 200；`cc-skin` 图片背景 `<img data-cc-skin-media>` 解码显示（`naturalWidth=1280`），WebM 视频背景 `<video>` `readyState=4`、`videoWidth=640`、静音循环播放且 Range 请求返回 206；播放栏 `footer.Container_col456s` 计算样式为 `backdrop-filter: blur(32px) saturate(1.8)`、细边框与内高光、圆角 14px 悬浮玻璃条（高对比纹理壁纸下截图确认磨砂通透、按钮完整）；播放详情页（歌词页）`#VINYL_COVER_ELEMENT_ID` 由专辑主色渐变改为 `blur(20px) saturate(1.6)` 半透明暗角遮罩、`.page-footer` 同为 `blur(32px)` 亚克力条，实测黑胶/歌词页背景完整显示壁纸且歌词清晰可读。
 
 ## 来源与许可 / Attribution & License
 

@@ -54,8 +54,8 @@ body[data-cc-skin-on="1"] [data-cc-skin-layer] {
 
 /* Acrylic playback bar: translucent, blurred, fine top highlight (mayflyTheme style).
    Variables live on :root so fixed sibling elements can inherit them. */
-body[data-cc-skin-on="1"] footer[class*="Container_col456s"],
-body[data-cc-skin-on="1"] footer[class*="should-hide-under-vinyl-mode"] {
+body[data-cc-skin-on="1"]:not(.vinyl-mode) footer[class*="Container_col456s"],
+body[data-cc-skin-on="1"]:not(.vinyl-mode) footer[class*="should-hide-under-vinyl-mode"] {
   left: 12px !important;
   right: 12px !important;
   bottom: 10px !important;
@@ -76,6 +76,56 @@ body[data-cc-skin-on="1"] [class*="DefaultBarWrapper_"],
 body[data-cc-skin-on="1"] #page_pc_mini_bar {
   background-color: transparent !important;
   background-image: none !important;
+}
+
+/* Vinyl / lyrics detail page: replace the solid album-color gradient with
+   a frosted acrylic scrim so the custom wallpaper shows through. */
+body[data-cc-skin-on="1"] #vinyl-page-container,
+body[data-cc-skin-on="1"] [class*="VinylPageContainer_"] {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+body[data-cc-skin-on="1"] #VINYL_COVER_ELEMENT_ID,
+body[data-cc-skin-on="1"] [class*="CoverBackgroundContainer_"] {
+  background-color: transparent !important;
+  background-image:
+    radial-gradient(ellipse 75% 65% at 50% 50%, rgba(8, 10, 16, 0.32) 0%, rgba(8, 10, 16, 0) 100%),
+    linear-gradient(180deg, rgba(10, 12, 20, var(--cc-skin-lyric-alpha, 0.22)) 0%,
+                            rgba(10, 12, 20, var(--cc-skin-lyric-alpha, 0.22)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--cc-skin-lyric-blur, 20px)) saturate(1.6) !important;
+  backdrop-filter: blur(var(--cc-skin-lyric-blur, 20px)) saturate(1.6) !important;
+}
+
+/* Keep song title, lyrics and header controls readable over bright wallpapers */
+body[data-cc-skin-on="1"] #vinyl-page-container .cmd-typography,
+body[data-cc-skin-on="1"] #mod_pc_lyric_record li.line {
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65), 0 0 2px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* Bottom playback bar inside the lyrics detail page */
+body[data-cc-skin-on="1"] #vinyl-page-container .page-footer {
+  left: 12px !important;
+  right: 12px !important;
+  bottom: 10px !important;
+  width: auto !important;
+  border-radius: 14px !important;
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.07) 0%,
+    rgba(18, 20, 30, var(--cc-skin-glass-alpha, 0.16)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-top-color: rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.38),
+              inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+body[data-cc-skin-on="1"] [class*="VinylPageBarWrapper_"] {
+  background: transparent !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* Settings UI (rendered inside cc-core plugin manager panel) */
