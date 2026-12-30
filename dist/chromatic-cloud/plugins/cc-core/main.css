@@ -42,6 +42,28 @@
 [data-cc-badge-on="1"] .cmd-icon-logo svg {
   opacity: 0 !important;
 }
+/* Replace the stock "网易云音乐" wordmark SVG (inside #topArea .cmd-icon-title) with plain text */
+[data-cc-badge-on="1"] #topArea .cmd-icon-title {
+  width: auto !important;
+  height: 28px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  overflow: visible !important;
+}
+[data-cc-badge-on="1"] #topArea .cmd-icon-title > svg {
+  display: none !important;
+}
+[data-cc-badge-on="1"] #topArea .cmd-icon-title::after {
+  content: "Chromatic Cloud";
+  display: block;
+  font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  line-height: 1;
+  white-space: nowrap;
+  color: inherit;
+}
 
 [data-cc-panel] {
   position: fixed;
