@@ -32,7 +32,7 @@
 | `run-console.bat` | 控制台启动器，便于查看注入与脚本日志；目标路径在批处理内的 `--exe` 参数中指定 |
 | `chromatic.dll` | 注入内核（CEF 72 适配版） |
 | `chromatic-launcher.exe` / `chromatic-loader.exe` | GUI / 控制台加载器 |
-| `config.ini` | GUI 启动器读写的目标路径与加载参数，默认指向本机网易云音乐客户端 |
+| `config.ini` | GUI 启动器读写的目标路径与加载参数，仓库内 `target=` 留空；首次运行点「浏览…」选择 `cloudmusic.exe` 即可（或直接编辑该文件） |
 | `symbols.json` | 预置符号缓存，保证首次运行即热启动 |
 | `scripts/00_plugin_host.js` | BetterNCM 兼容插件宿主（扫描插件并生成静态资源，主文档仅注入一个外部 loader 标签） |
 | `scripts/example.js` | 宿主脚本示例（默认注释禁用） |
