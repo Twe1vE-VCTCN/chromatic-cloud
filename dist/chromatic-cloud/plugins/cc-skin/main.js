@@ -10,6 +10,7 @@ const CC_SKIN_DEFAULTS = {
   muted: true,
   glassBlur: 32,
   glassAlpha: 0.16,
+  navAlpha: 0.42,
   lyricBlur: 20,
   lyricAlpha: 0.22
 }
@@ -43,6 +44,7 @@ function sanitize(raw) {
   if (typeof raw.muted === "boolean") out.muted = raw.muted
   if (raw.glassBlur !== undefined) out.glassBlur = Math.max(0, Math.min(48, Number(raw.glassBlur) || 0))
   if (raw.glassAlpha !== undefined) out.glassAlpha = Math.max(0.05, Math.min(0.7, Number(raw.glassAlpha) || 0.16))
+  if (raw.navAlpha !== undefined) out.navAlpha = Math.max(0.1, Math.min(0.95, Number(raw.navAlpha) || 0.42))
   if (raw.lyricBlur !== undefined) out.lyricBlur = Math.max(0, Math.min(48, Number(raw.lyricBlur) || 0))
   if (raw.lyricAlpha !== undefined) out.lyricAlpha = Math.max(0.05, Math.min(0.7, Number(raw.lyricAlpha) || 0.22))
   return out
@@ -134,6 +136,7 @@ function applyVars() {
   root.style.setProperty("--cc-skin-shade", String(cfg.shade == null ? 0.35 : cfg.shade))
   root.style.setProperty("--cc-skin-glass-blur", (cfg.glassBlur == null ? 32 : cfg.glassBlur) + "px")
   root.style.setProperty("--cc-skin-glass-alpha", String(cfg.glassAlpha == null ? 0.16 : cfg.glassAlpha))
+  root.style.setProperty("--cc-skin-nav-alpha", String(cfg.navAlpha == null ? 0.42 : cfg.navAlpha))
   root.style.setProperty("--cc-skin-lyric-blur", (cfg.lyricBlur == null ? 20 : cfg.lyricBlur) + "px")
   root.style.setProperty("--cc-skin-lyric-alpha", String(cfg.lyricAlpha == null ? 0.22 : cfg.lyricAlpha))
 }
@@ -363,6 +366,9 @@ function buildSettings(container) {
   box.appendChild(sliderRow("播放栏底色", 0.05, 0.7, 0.05,
     cfg.glassAlpha == null ? 0.16 : cfg.glassAlpha,
     v => Math.round(v * 100) + "%", v => setConfig({ glassAlpha: v })))
+  box.appendChild(sliderRow("侧栏/搜索框不透明度", 0.1, 0.95, 0.05,
+    cfg.navAlpha == null ? 0.42 : cfg.navAlpha,
+    v => Math.round(v * 100) + "%", v => setConfig({ navAlpha: v })))
   box.appendChild(sliderRow("歌词页模糊", 0, 48, 2, cfg.lyricBlur == null ? 20 : cfg.lyricBlur,
     v => v + "px", v => setConfig({ lyricBlur: v })))
   box.appendChild(sliderRow("歌词页底色", 0.05, 0.7, 0.05,
@@ -371,7 +377,7 @@ function buildSettings(container) {
 
   box.appendChild(status)
   box.appendChild(el("div", { class: "cc-skin-note" },
-    "播放栏与歌词详情页均为亚克力毛玻璃，底色越低越通透；视频建议 WebM(VP9)，MP4 是否可解码取决于客户端内置编解码器；仅覆盖网页内容区，原生标题栏不变。不含 Wallpaper Engine 动态壁纸联动。"))
+    "播放栏、歌词详情页、左侧导航栏与顶部搜索框均为亚克力毛玻璃；侧栏/搜索框底色越高文字越清晰。视频建议 WebM(VP9)，MP4 是否可解码取决于客户端内置编解码器；仅覆盖网页内容区，原生标题栏不变。不含 Wallpaper Engine 动态壁纸联动。"))
 
   container.appendChild(box)
 }

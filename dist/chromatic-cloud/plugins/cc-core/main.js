@@ -91,11 +91,43 @@ function renderSourcesOrPlugins() {
   }
 }
 
+function positionBadge() {
+  if (!badge || !badge.isConnected) return
+  let rect = null
+  const logo = document.querySelector(".cmd-icon-logo")
+  if (logo) {
+    const svg = logo.querySelector("svg") || logo
+    const r = svg.getBoundingClientRect()
+    if (r.width >= 16 && r.height >= 16 && r.width <= 64 && r.height <= 64) rect = r
+  }
+  const root = document.documentElement
+  root.style.setProperty("--cc-badge-x", (rect ? rect.left : 34) + "px")
+  root.style.setProperty("--cc-badge-y", (rect ? rect.top : 22) + "px")
+  root.style.setProperty("--cc-badge-size", (rect ? Math.round(Math.max(rect.width, rect.height)) : 28) + "px")
+}
+
+function applyLogo() {
+  if (!badge) return
+  const dp = (window.betterncm_native && window.betterncm_native.app &&
+    typeof window.betterncm_native.app.datapath === "function")
+    ? String(window.betterncm_native.app.datapath() || "") : ""
+  if (!dp || !window.betterncm || !window.betterncm.fs) return
+  const sep = dp.indexOf("\\") >= 0 ? "\\" : "/"
+  const logoPath = [dp, "plugins", "cc-core", "logo.png"].join(sep)
+  window.betterncm.fs.mountFile(logoPath).then(url => {
+    if (!url || !badge) return
+    badge.style.backgroundImage = 'url("' + url + '")'
+    badge.classList.add("cc-logo")
+  }).catch(() => {})
+}
+
 plugin.onLoad(function () {
   if (document.querySelector("[data-cc-badge]")) return
 
-  badge = el("div", { "data-cc-badge": "1" }, "Chromatic Cloud")
-  badge.title = "点击打开插件管理面板"
+  badge = el("div", { "data-cc-badge": "1", role: "button", "aria-label": "Chromatic Cloud 插件管理" })
+  badge.title = "Chromatic Cloud · 点击打开插件管理面板"
+  document.documentElement.setAttribute("data-cc-badge-on", "1")
+  applyLogo()
 
   panel = el("div", { "data-cc-panel": "1" })
   const head = el("div", { class: "cc-head" })
@@ -133,9 +165,19 @@ plugin.onLoad(function () {
   document.body.appendChild(badge)
   document.body.appendChild(panel)
   renderSourcesOrPlugins()
+  positionBadge()
+  if (window.requestAnimationFrame) window.requestAnimationFrame(positionBadge)
+  setTimeout(positionBadge, 400)
+  window.addEventListener("resize", positionBadge)
 })
 
 plugin.onUnload(function () {
+  window.removeEventListener("resize", positionBadge)
+  document.documentElement.removeAttribute("data-cc-badge-on")
+  ;["--cc-badge-x", "--cc-badge-y", "--cc-badge-size"].forEach(k =>
+    document.documentElement.style.removeProperty(k))
   if (badge) badge.remove()
   if (panel) panel.remove()
+  badge = null
+  panel = null
 })

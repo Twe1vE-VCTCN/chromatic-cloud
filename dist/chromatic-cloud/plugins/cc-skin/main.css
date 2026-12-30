@@ -78,6 +78,61 @@ body[data-cc-skin-on="1"] #page_pc_mini_bar {
   background-image: none !important;
 }
 
+/* Sidebar and top search box: frosted acrylic with higher opacity so dark
+   labels and placeholder text stay legible over high-contrast wallpapers.
+   Uses the same blur/saturate recipe as the playback bar. */
+body[data-cc-skin-on="1"]:not(.vinyl-mode) #page_pc_main_tab {
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, var(--cc-skin-nav-alpha, 0.42)) 0%,
+    rgba(246, 248, 251, var(--cc-skin-nav-alpha, 0.42)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.36) !important;
+  box-shadow: 8px 0 32px rgba(0, 0, 0, 0.12) !important;
+}
+
+/* NetEase gives sidebar/header icons their own backdrop-filter, which renders
+   as pale square patches when nested inside our blurred glass panels. */
+body[data-cc-skin-on="1"] #page_pc_main_tab .cmd-icon,
+body[data-cc-skin-on="1"] #page_pc_main_tab [class*="IconStyle_"],
+body[data-cc-skin-on="1"] .cmd-input-wrapper.searchbox .cmd-icon,
+body[data-cc-skin-on="1"] [title="听歌识曲"] .cmd-icon {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+body[data-cc-skin-on="1"]:not(.vinyl-mode) .cmd-input-wrapper.searchbox,
+body[data-cc-skin-on="1"]:not(.vinyl-mode) [class*="SearchWrapper_"] .cmd-input-wrapper,
+body[data-cc-skin-on="1"]:not(.vinyl-mode) [class*="HistoryIconBackground_"] {
+  background: linear-gradient(270deg,
+      rgba(245, 116, 186, 0.10) 0%, rgba(189, 140, 255, 0.08) 49%, rgba(78, 140, 234, 0.10) 100%),
+    linear-gradient(180deg,
+      rgba(255, 255, 255, var(--cc-skin-nav-alpha, 0.42)) 0%,
+      rgba(248, 250, 252, var(--cc-skin-nav-alpha, 0.42)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12),
+              inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+}
+
+body[data-cc-skin-on="1"]:not(.vinyl-mode) [title="听歌识曲"],
+body[data-cc-skin-on="1"]:not(.vinyl-mode) .listening.colorful {
+  background: linear-gradient(270deg,
+      rgba(245, 116, 186, 0.10) 0%, rgba(189, 140, 255, 0.08) 49%, rgba(78, 140, 234, 0.10) 100%),
+    linear-gradient(180deg,
+      rgba(255, 255, 255, var(--cc-skin-nav-alpha, 0.42)) 0%,
+      rgba(248, 250, 252, var(--cc-skin-nav-alpha, 0.42)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  backdrop-filter: blur(var(--cc-skin-glass-blur, 32px)) saturate(1.8) !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12),
+              inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+  color: rgba(40, 50, 72, 0.88) !important;
+}
+
 /* Vinyl / lyrics detail page: replace the solid album-color gradient with
    a frosted acrylic scrim so the custom wallpaper shows through. */
 body[data-cc-skin-on="1"] #vinyl-page-container,

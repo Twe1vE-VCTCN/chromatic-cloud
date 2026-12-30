@@ -10,6 +10,17 @@ function hexToRgba(hex, alpha) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
 }
 
+function darken(hex, factor) {
+  const h = hex.replace("#", "")
+  const full = h.length === 3 ? h.split("").map(c => c + c).join("") : h
+  const n = parseInt(full, 16)
+  if (isNaN(n)) return hex
+  const r = Math.round(((n >> 16) & 255) * factor)
+  const g = Math.round(((n >> 8) & 255) * factor)
+  const b = Math.round((n & 255) * factor)
+  return "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("")
+}
+
 function apply() {
   let accent = "#10b981"
   let blur = 12
@@ -27,11 +38,11 @@ function apply() {
   }
   style.textContent = `
     [data-cc-badge] {
-      color: #f8fafc;
-      background: ${hexToRgba(accent, 0.24)};
-      border-color: ${hexToRgba(accent, 0.55)};
+      background: linear-gradient(135deg, ${accent} 0%, ${darken(accent, 0.72)} 72%, #0ea5e9 130%);
+      border-color: ${hexToRgba(accent, 0.75)};
+      box-shadow: 0 2px 10px ${hexToRgba(accent, 0.42)}, inset 0 1px 0 rgba(255, 255, 255, 0.38);
     }
-    [data-cc-badge]:hover { background: ${hexToRgba(accent, 0.4)}; }
+    [data-cc-badge]:hover { box-shadow: 0 3px 16px ${hexToRgba(accent, 0.62)}, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
     [data-cc-panel] .cc-tab.cc-active {
       background: ${hexToRgba(accent, 0.22)};
       border-color: ${hexToRgba(accent, 0.5)};

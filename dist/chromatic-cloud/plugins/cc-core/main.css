@@ -5,25 +5,42 @@
   --cc-panel-border: rgba(255, 255, 255, 0.12);
 }
 
+/* Circular Chromatic Cloud logo sitting exactly over the stock NetEase logo */
 [data-cc-badge] {
   position: fixed;
-  left: 96px;
-  top: 10px;
-  padding: 6px 14px;
-  font: 600 12px/1.4 'Microsoft YaHei', system-ui, sans-serif;
-  color: #ecfdf5;
-  background: rgba(16, 185, 129, 0.22);
-  border: 1px solid rgba(16, 185, 129, 0.45);
-  border-radius: 999px;
-  backdrop-filter: blur(12px);
+  left: var(--cc-badge-x, 34px);
+  top: var(--cc-badge-y, 22px);
+  width: var(--cc-badge-size, 28px);
+  height: var(--cc-badge-size, 28px);
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  color: #fff;
+  background: linear-gradient(135deg, var(--cc-accent, #10b981) 0%, #059669 62%, #0ea5e9 130%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24), 0 0 0 1px rgba(0, 0, 0, 0.06);
   z-index: 2147483646;
   cursor: pointer;
   user-select: none;
-  transition: background 0.18s ease, transform 0.18s ease;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+[data-cc-badge].cc-logo {
+  background-color: #ffffff;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  border-color: rgba(0, 0, 0, 0.12) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.5) !important;
 }
 [data-cc-badge]:hover {
-  background: rgba(16, 185, 129, 0.36);
-  transform: translateY(-1px);
+  transform: scale(1.08);
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+[data-cc-badge-on="1"] .cmd-icon-logo svg {
+  opacity: 0 !important;
 }
 
 [data-cc-panel] {
