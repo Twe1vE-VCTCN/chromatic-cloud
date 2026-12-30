@@ -54,6 +54,7 @@ def stage_portable() -> Path:
 
     shutil.copytree(SRC, dest, dirs_exist_ok=True, ignore=ignore)
     shutil.copy2(ROOT / "README.md", dest / "README.md")
+    shutil.copy2(ROOT / "DESIGN.md", dest / "DESIGN.md")
     shutil.copy2(ROOT / "LICENSE", dest / "LICENSE")
     (dest / "config.ini").write_text(PORTABLE_CONFIG, encoding="utf-8", newline="\r\n")
     return dest
