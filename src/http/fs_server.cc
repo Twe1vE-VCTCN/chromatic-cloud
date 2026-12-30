@@ -381,6 +381,7 @@ std::string open_file_dialog(const std::string &filter_spec,
 }
 
 void handle_static(SOCKET s, const request &req) {
+  ELOGFMT(INFO, "[HTTP] STATIC {} {}", req.method, req.path);
   std::string token = req.path;
   if (!token.empty() && token[0] == '/') token.erase(0, 1);
   size_t slash = token.find('/');
@@ -795,7 +796,12 @@ void server_thread() {
 
   g_api_key = rand_hex(16);
   g_base_url = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port));
-  std::string api_json = "{\"base\":\"" + g_base_url + "\",\"key\":\"" + g_api_key + "\"}";
+  fs::path runtime_dir = config::data_directory() / "plugins_runtime";
+  std::error_code ec;
+  fs::create_directories(runtime_dir, ec);
+  std::string static_url = register_mount(runtime_dir) + "/";
+  std::string api_json = "{\"base\":\"" + g_base_url + "\",\"key\":\"" + g_api_key +
+                         "\",\"static\":\"" + static_url + "\"}";
   write_file_bytes(config::data_directory() / "api.json", api_json);
   g_ready.store(true);
   ELOGFMT(INFO, "[HTTP] BetterNCM-compatible fs bridge listening at {}", g_base_url);

@@ -39,11 +39,14 @@ const RUNTIME_BOOTSTRAP = String.raw`
   if (window.__ccRuntime) return;
   window.__ccRuntime = true;
 
-  var manifests = __CC_MANIFESTS__;
-  var sources = __CC_SOURCES__;
-  var dataPath = __CC_DATA_PATH__;
-  var apiBase = __CC_API_BASE__;
-  var apiKey = __CC_API_KEY__;
+  var meta = window.__CC_HOST_META__ || {};
+  var manifests = meta.manifests || [];
+  var sources = meta.sources || [];
+  var dataPath = meta.dataPath || "";
+  var apiBase = meta.apiBase || "";
+  var apiKey = meta.apiKey || "";
+  var bnmVersion = meta.bnmVersion || "1.3.4";
+  var ccVersion = meta.version || "0.3.0";
 
   var onLoadFns = [];
   var onAllFns = [];
@@ -133,7 +136,7 @@ const RUNTIME_BOOTSTRAP = String.raw`
     getNCMPath: function () {
       return betterncmFetch("/app/ncmpath").then(function (r) { return r.text(); });
     },
-    getVersion: function () { return Promise.resolve("__CC_BNM_VERSION__"); },
+    getVersion: function () { return Promise.resolve(bnmVersion); },
     getBetterNCMVersion: function () {
       return betterncmFetch("/app/version").then(function (r) { return r.text(); });
     },
@@ -276,7 +279,7 @@ const RUNTIME_BOOTSTRAP = String.raw`
   var nativeApp = {
     datapath: function () { return dataPath; },
     ncmpath: function () { return syncRequest("/app/ncmpath").text; },
-    version: function () { return "__CC_BNM_VERSION__"; },
+    version: function () { return bnmVersion; },
     readConfig: function (key, def) {
       return syncRequest("/app/read_config?key=" + e(key) + "&default=" + e(def || "")).text;
     },
@@ -300,8 +303,8 @@ const RUNTIME_BOOTSTRAP = String.raw`
 
   window.loadedPlugins = {};
   window.betterncm = {
-    version: "__CC_BNM_VERSION__",
-    chromaticCloudVersion: "__CC_VERSION__",
+    version: bnmVersion,
+    chromaticCloudVersion: ccVersion,
     processType: "Renderer",
     plugins: manifests,
     sources: sources,
@@ -365,29 +368,88 @@ const RUNTIME_BOOTSTRAP = String.raw`
   function start() {
     if (started) return;
     started = true;
-    for (var i = 0; i < onLoadFns.length; i++) {
-      var item = onLoadFns[i];
-      try {
-        item.fn.call(window.loadedPlugins[item.slug]);
-      } catch (e) {
-        console.error("[Chromatic Cloud] plugin.onLoad failed:", item.slug, e);
+    var fire = function () {
+      for (var i = 0; i < onLoadFns.length; i++) {
+        var item = onLoadFns[i];
+        try {
+          item.fn.call(window.loadedPlugins[item.slug]);
+        } catch (e) {
+          console.error("[Chromatic Cloud] plugin.onLoad failed:", item.slug, e);
+        }
       }
-    }
-    for (var j = 0; j < onAllFns.length; j++) {
-      try {
-        onAllFns[j].fn.call(window.loadedPlugins[onAllFns[j].slug]);
-      } catch (e) {
-        console.error("[Chromatic Cloud] onAllPluginsLoaded failed:", e);
+      for (var j = 0; j < onAllFns.length; j++) {
+        try {
+          onAllFns[j].fn.call(window.loadedPlugins[onAllFns[j].slug]);
+        } catch (e) {
+          console.error("[Chromatic Cloud] onAllPluginsLoaded failed:", e);
+        }
       }
-    }
-    window.dispatchEvent(new CustomEvent("chromatic-cloud:plugins-ready", { detail: manifests }));
+      window.dispatchEvent(new CustomEvent("chromatic-cloud:plugins-ready", { detail: manifests }));
+    };
+    if (document.body) fire();
+    else document.addEventListener("DOMContentLoaded", fire);
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start);
-  } else {
-    setTimeout(start, 0);
+  // Called by __cc_loader.js after every external plugin script has executed.
+  window.__ccRuntimeStart = start;
+  // Safety net if the external loader fails to complete.
+  setTimeout(start, 8000);
+})();
+`
+
+// External loader served from the local HTTP bridge. Its own URL determines
+// the static asset base, so the HTML manipulator only emits one <script src>.
+const LOADER_SCRIPT = String.raw`
+;(function () {
+  if (window.__ccLoaderRan) return;
+  window.__ccLoaderRan = true;
+
+  var currentScript = document.currentScript;
+  var selfSrc = currentScript && currentScript.src ? currentScript.src : "";
+  var base = selfSrc.slice(0, selfSrc.lastIndexOf("/") + 1);
+  var head = document.head || document.documentElement;
+
+  function appendAsset(url, slug, file, isCss) {
+    return new Promise(function (resolve) {
+      var el = document.createElement(isCss ? "link" : "script");
+      if (isCss) el.rel = "stylesheet";
+      el.setAttribute("data-chromatic-plugin", slug);
+      el.setAttribute("data-file", file);
+      if (isCss) el.href = url;
+      else el.src = url;
+      el.onload = resolve;
+      el.onerror = resolve;
+      head.appendChild(el);
+    });
   }
+
+  function finish() {
+    if (typeof window.__ccRuntimeStart === "function") window.__ccRuntimeStart();
+  }
+
+  fetch(base + "__cc_host.json", { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (meta) {
+      window.__CC_HOST_META__ = meta;
+      return appendAsset(base + "__cc_runtime.js", "__cc_runtime", "__cc_runtime.js", false);
+    })
+    .then(function () {
+      var items = (window.__CC_HOST_META__ && window.__CC_HOST_META__.resources) || [];
+      var chain = Promise.resolve();
+      for (var i = 0; i < items.length; i++) {
+        (function (item) {
+          chain = chain.then(function () {
+            return appendAsset(base + item.asset, item.slug, item.file, item.is_css);
+          });
+        })(items[i]);
+      }
+      return chain;
+    })
+    .then(finish)
+    .catch(function (err) {
+      console.error("[Chromatic Cloud] external plugin loader failed:", err);
+      finish();
+    });
 })();
 `
 
@@ -465,8 +527,42 @@ function collect_resources(root, manifest) {
   return files
 }
 
-function escape_script(code) {
-  return String(code).replace(/<\/script/gi, "<\\/script")
+// Materialise the runtime, external loader and wrapped plugin resources as
+// static files under plugins_runtime/, served by the local HTTP bridge.
+function write_runtime_assets(data_dir, current, api) {
+  const out = join(data_dir, "plugins_runtime")
+  if (!fs.is_dir(out)) fs.create_dir(out)
+  fs.write_text(join(out, "__cc_loader.js"), LOADER_SCRIPT)
+  fs.write_text(join(out, "__cc_runtime.js"), RUNTIME_BOOTSTRAP)
+
+  const resources = []
+  for (const plugin of current) {
+    const slug = plugin.manifest.slug
+    const safe_slug = String(slug).replace(/[^a-zA-Z0-9_-]/g, "_")
+    for (let i = 0; i < plugin.resources.length; i++) {
+      const res = plugin.resources[i]
+      const asset = "__cc_asset_" + safe_slug + "_" + i + (res.is_css ? ".css" : ".js")
+      let content = res.content
+      if (!res.is_css) {
+        content = `;(function(plugin, betterncm, loadedPlugins){\n${res.content}\n})(window.__ccCreatePlugin(${JSON.stringify(slug)}), window.betterncm, window.loadedPlugins);`
+      }
+      fs.write_text(join(out, asset), content)
+      resources.push({ slug: slug, file: res.file, is_css: res.is_css, asset: asset })
+    }
+  }
+
+  const meta = {
+    manifests: current.map(p => p.manifest),
+    sources: MARKET_SOURCES,
+    dataPath: data_dir,
+    apiBase: api.base,
+    apiKey: api.key,
+    bnmVersion: BETTERNCM_COMPAT_VERSION,
+    version: CHROMATIC_CLOUD_VERSION,
+    resources: resources
+  }
+  fs.write_text(join(out, "__cc_host.json"), JSON.stringify(meta))
+  return resources.length
 }
 
 function load_plugins(data_dir) {
@@ -531,12 +627,12 @@ function load_plugins(data_dir) {
 }
 
 let data_dir = ""
-let api_info = { base: "", key: "" }
+let api_info = { base: "", key: "", static: "" }
 let plugins = []
 try {
   data_dir = fs.data_dir()
   api_info = read_json(join(data_dir, "api.json")) || api_info
-  infra.log("[Chromatic Cloud] data_dir =", data_dir, "api =", api_info.base)
+  infra.log("[Chromatic Cloud] data_dir =", data_dir, "api =", api_info.base, "static =", api_info.static)
   plugins = load_plugins(data_dir)
   infra.log("[Chromatic Cloud] discovered", String(plugins.length), "plugins")
 } catch (e) {
@@ -550,36 +646,27 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
   // API bridge may start slightly after the QuickJS engine; re-read on demand.
   const api = read_json(join(data_dir, "api.json")) || api_info
   if (api.base) api_info = api
+  if (!api_info.static) {
+    infra.log("[Chromatic Cloud] HTTP static bridge unavailable; skipping injection")
+    return html
+  }
 
   // Re-scan plugin directories on each document so manifest/script edits take
   // effect on page reload without restarting NetEase Cloud Music.
   const current = load_plugins(data_dir)
-  const manifests = current.map(p => p.manifest)
-  const runtime = RUNTIME_BOOTSTRAP
-    .replace("__CC_MANIFESTS__", JSON.stringify(manifests))
-    .replace("__CC_SOURCES__", JSON.stringify(MARKET_SOURCES))
-    .replace("__CC_DATA_PATH__", JSON.stringify(data_dir))
-    .replace("__CC_API_BASE__", JSON.stringify(api_info.base))
-    .replace("__CC_API_KEY__", JSON.stringify(api_info.key))
-    .replace(/__CC_BNM_VERSION__/g, BETTERNCM_COMPAT_VERSION)
-    .replace(/__CC_VERSION__/g, CHROMATIC_CLOUD_VERSION)
-
-  let payload = `<script data-chromatic-cloud-host="1">\n${escape_script(runtime)}\n</script>\n`
-
-  for (const plugin of current) {
-    const slug = plugin.manifest.slug
-    for (const res of plugin.resources) {
-      if (res.is_css) {
-        payload += `<style data-chromatic-plugin="${slug}" data-file="${res.file}">\n${res.content}\n</style>\n`
-      } else {
-        const wrapped = `;(function(plugin, betterncm, loadedPlugins){\n${res.content}\n})(window.__ccCreatePlugin(${JSON.stringify(slug)}), window.betterncm, window.loadedPlugins);`
-        payload += `<script data-chromatic-plugin="${slug}" data-file="${res.file}">\n${escape_script(wrapped)}\n</script>\n`
-      }
-    }
+  const asset_count = write_runtime_assets(data_dir, current, api_info)
+  const loader_tag = `<script data-chromatic-cloud-host="1" src="${api_info.static}__cc_loader.js"></script>\n`
+  // NetEase's CSP script-src whitelist does not include 127.0.0.1:<random port>.
+  // Allow only the current local bridge origin so external plugin scripts load.
+  let out_html = html
+  if (/<meta[^>]+Content-Security-Policy/i.test(html)) {
+    out_html = out_html.replace(
+      /(<meta[^>]+Content-Security-Policy[^>]*content="script-src\s+)/i,
+      (m) => m + api_info.base + " "
+    )
   }
-
-  infra.log(`[Chromatic Cloud] Injected ${current.length} plugins into main document`)
-  return html.replace("<body", `${payload}<body`)
+  infra.log(`[Chromatic Cloud] Injected ${current.length} plugins (${asset_count} assets) via HTTP loader`)
+  return out_html.replace("<body", `${loader_tag}<body`)
 })
 
 infra.log(`[Chromatic Cloud] Plugin host ready, ${plugins.length} plugin(s) discovered at ${data_dir}`)

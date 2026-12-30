@@ -25,7 +25,7 @@
 | `chromatic-launcher.exe` / `chromatic-loader.exe` | GUI / 控制台加载器 |
 | `config.ini` | GUI 启动器读写的目标路径与加载参数，默认指向本机网易云音乐客户端 |
 | `symbols.json` | 预置符号缓存，保证首次运行即热启动 |
-| `scripts/00_plugin_host.js` | BetterNCM 兼容插件宿主（读取 `plugins/` 并在主文档注入脚本/样式） |
+| `scripts/00_plugin_host.js` | BetterNCM 兼容插件宿主（扫描插件并生成静态资源，主文档仅注入一个外部 loader 标签） |
 | `scripts/example.js` | 宿主脚本示例（默认注释禁用） |
 | `plugins/` | 内置插件（`cc-core`、`cc-skin`、`ui-cleaner`、`theme-tweak`），manifest 格式兼容 BetterNCM |
 | `packages/` | 放置 BetterNCM `.plugin` ZIP 包，启动时自动解压到 `plugins_runtime/` |
@@ -87,6 +87,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 ```
 
 - **页面内 API**：`betterncm`（`version`、`plugins`、`sources`、`app`、`fs`、`utils`）、`betterncm_native`（同步 `fs` / `app`）、`betterncmFetch`、`loadedPlugins`、每个插件作用域内的 `plugin.onLoad(fn)`、`plugin.onConfig(fn)`、`plugin.onAllPluginsLoaded(fn)`、`plugin.onUnload(fn)`；`onLoad` 的 `this` 指向插件对象，可用 `this.mainPlugin` 导出接口供其他插件访问。文件系统调用由主进程 `src/http/fs_server.cc` 提供的本地 HTTP 桥（`127.0.0.1` 随机端口 + `api.json` 发现）承载，支持 `read_file` Range 与 CORS，可为本地图片/视频生成 `mountFile` URL。
+- **插件加载方式**：宿主把 runtime、loader 与包装后的插件 CSS/JS 写入 `plugins_runtime/`，由本地 HTTP 桥注册静态挂载（`api.json` 中的 `static` 字段）；`BlinkParseHTMLManipulator` 只回传 `<script src=".../__cc_loader.js">` 一个标签，并在主文档 CSP 的 `script-src` 中放行当前 HTTP origin（网易云默认白名单不含 `127.0.0.1` 随机端口）。外部 loader 依次加载 `__cc_host.json`、runtime 与各插件资源，全部执行完毕后调用 `window.__ccRuntimeStart()` 触发 `onLoad` / `onAllPluginsLoaded`。这样避免大段内联 HTML 经 IPC 回传导致主进程 `__fastfail`（`0xC0000409`），同时保留每个插件独立的 `plugin` 作用域。
 - **内置插件**：
   - `cc-core`：悬浮角标与插件管理面板（已安装插件、设置入口、本次会话停用、BetterNCM 1.3.4 插件源列表）；
   - `cc-skin`：自定义换肤，使用本地图片或视频作为主内容区背景，可调节模糊、暗化、不透明度、填充方式与视频静音循环，设置保存在 `betterncm_config.json`，重启自动恢复（仅本地媒体，不含 Wallpaper Engine 动态壁纸联动）；
@@ -125,7 +126,7 @@ xmake b chromatic
 
 ## 实测效果
 
-`dist/chromatic-cloud/` 实跑日志显示：`Injected 5 plugins into main document` 在 hook 安装完成后约 90 ms 触发，`Processed 1 manipulators` 正常执行；界面中「Chromatic Cloud」角标、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。页面内 `betterncm.fs` 的 `exists`、`mount_file`、`read_dir` 与 `/api/app/datapath` 均返回 200；`cc-skin` 加载自定义图片背景后 `<img data-cc-skin-media>` 成功解码显示（截图确认）。
+`dist/chromatic-cloud/` 实跑日志显示：`Injected 6 plugins (8 assets) via HTTP loader` 在 hook 安装完成后触发，`Processed 1 manipulators` 正常执行，静态请求全部命中 `__cc_loader.js`、`__cc_host.json`、`__cc_runtime.js` 与 8 个插件资源；界面中「Chromatic Cloud」角标、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。页面内 `betterncm.fs` 的 `exists`、`mount_file`、`read_dir` 与 `/api/app/datapath` 均返回 200；`cc-skin` 图片背景 `<img data-cc-skin-media>` 解码显示（`naturalWidth=1280`），WebM 视频背景 `<video>` `readyState=4`、`videoWidth=640`、静音循环播放且 Range 请求返回 206（均已截图确认）。
 
 ## 来源与许可 / Attribution & License
 
