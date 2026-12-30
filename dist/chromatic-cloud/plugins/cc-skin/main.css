@@ -1,0 +1,106 @@
+/* Chromatic Cloud Skin - custom local image/video background */
+html[data-cc-skin-on="1"],
+body[data-cc-skin-on="1"] {
+  background-color: transparent !important;
+}
+
+body[data-cc-skin-on="1"] #root {
+  position: relative;
+  z-index: 1;
+  background-color: transparent !important;
+}
+
+body[data-cc-skin-on="1"] #root > div,
+body[data-cc-skin-on="1"] #homepage-gray,
+body[data-cc-skin-on="1"] #page_pc_main_tab,
+body[data-cc-skin-on="1"] [class*="BackContainer_"],
+body[data-cc-skin-on="1"] [class*="ContentContainer_"],
+body[data-cc-skin-on="1"] .g-bg,
+body[data-cc-skin-on="1"] .m-bg {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+[data-cc-skin-layer] {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+  background: #0d0e12;
+}
+body[data-cc-skin-on="1"] [data-cc-skin-layer] {
+  display: block;
+}
+
+[data-cc-skin-media] {
+  position: absolute;
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+  object-fit: var(--cc-skin-fit, cover);
+  object-position: center;
+  opacity: var(--cc-skin-opacity, 1);
+  filter: blur(var(--cc-skin-blur, 0px));
+  transform: translateZ(0);
+}
+
+[data-cc-skin-shade] {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, var(--cc-skin-shade, 0.35));
+}
+
+/* Settings UI (rendered inside cc-core plugin manager panel) */
+.cc-skin-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+}
+.cc-skin-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cc-skin-row > span:first-child {
+  min-width: 56px;
+  color: #cbd5e1;
+}
+.cc-skin-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+.cc-skin-val {
+  min-width: 38px;
+  text-align: right;
+  font: 11px/1.4 Consolas, monospace;
+  color: #6ee7b7;
+}
+.cc-skin-path {
+  font: 11px/1.4 Consolas, monospace;
+  color: #9ca3af;
+  word-break: break-all;
+  max-height: 48px;
+  overflow: auto;
+}
+.cc-skin-note {
+  font-size: 11px;
+  color: #9ca3af;
+  line-height: 1.45;
+}
+.cc-skin-err {
+  font-size: 11px;
+  color: #fca5a5;
+  line-height: 1.45;
+}
+.cc-skin-box select {
+  flex: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #e8eaed;
+  font: 11px/1.5 'Microsoft YaHei', sans-serif;
+}

@@ -27,7 +27,7 @@
 | `symbols.json` | 预置符号缓存，保证首次运行即热启动 |
 | `scripts/00_plugin_host.js` | BetterNCM 兼容插件宿主（读取 `plugins/` 并在主文档注入脚本/样式） |
 | `scripts/example.js` | 宿主脚本示例（默认注释禁用） |
-| `plugins/` | 内置插件（`cc-core`、`ui-cleaner`、`theme-tweak`），manifest 格式兼容 BetterNCM |
+| `plugins/` | 内置插件（`cc-core`、`cc-skin`、`ui-cleaner`、`theme-tweak`），manifest 格式兼容 BetterNCM |
 | `packages/` | 放置 BetterNCM `.plugin` ZIP 包，启动时自动解压到 `plugins_runtime/` |
 
 使用步骤：
@@ -86,15 +86,16 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 }
 ```
 
-- **页面内 API**：`betterncm`（`version`、`plugins`、`sources`、`app.getDataPath()`）、`loadedPlugins`、每个插件作用域内的 `plugin.onLoad(fn)`、`plugin.onConfig(fn)`、`plugin.onAllPluginsLoaded(fn)`、`plugin.onUnload(fn)`；`onLoad` 的 `this` 指向插件对象，可用 `this.mainPlugin` 导出接口供其他插件访问。
+- **页面内 API**：`betterncm`（`version`、`plugins`、`sources`、`app`、`fs`、`utils`）、`betterncm_native`（同步 `fs` / `app`）、`betterncmFetch`、`loadedPlugins`、每个插件作用域内的 `plugin.onLoad(fn)`、`plugin.onConfig(fn)`、`plugin.onAllPluginsLoaded(fn)`、`plugin.onUnload(fn)`；`onLoad` 的 `this` 指向插件对象，可用 `this.mainPlugin` 导出接口供其他插件访问。文件系统调用由主进程 `src/http/fs_server.cc` 提供的本地 HTTP 桥（`127.0.0.1` 随机端口 + `api.json` 发现）承载，支持 `read_file` Range 与 CORS，可为本地图片/视频生成 `mountFile` URL。
 - **内置插件**：
   - `cc-core`：悬浮角标与插件管理面板（已安装插件、设置入口、本次会话停用、BetterNCM 1.3.4 插件源列表）；
+  - `cc-skin`：自定义换肤，使用本地图片或视频作为主内容区背景，可调节模糊、暗化、不透明度、填充方式与视频静音循环，设置保存在 `betterncm_config.json`，重启自动恢复（仅本地媒体，不含 Wallpaper Engine 动态壁纸联动）；
   - `ui-cleaner`：隐藏客户端更新提示与推广横幅，不改动付费/版权内容，可在设置中开关；
   - `theme-tweak`：自定义角标/面板强调色与侧栏毛玻璃强度，演示 `plugin.onConfig`；
   - `hello-cloud.plugin`（`packages/`）：示例 `.plugin` 包，按 `Ctrl+Alt+C` 显示已加载插件数。
 - **插件市场源列表**：沿用 1.3.4「换源」后的官方源（腾讯云热更新 `sources.json`、GitHub Packed Plugins 两个地址、GitCode 镜像、BetterNCM API），可在面板「插件源 (1.3.4)」标签查看。
 
-> 已知限制：插件 JS 运行在网易云音乐 CEF 页面上下文中，可使用标准 DOM API；完整的 `betterncm.fs` 文件系统桥目前仅在宿主侧 QuickJS 脚本（`scripts/*.js`）中通过 `fs` 模块提供，页面插件的 `betterncm.fs` 会抛出未实现提示。
+> 说明：插件 JS 运行在网易云音乐 CEF 页面上下文中，可使用标准 DOM API 与上述 `betterncm.fs` 桥。原生窗口标题栏不属于网页 DOM，换肤只覆盖网页内容区；视频编码能否解码取决于客户端内置 CEF 编解码器，推荐 WebM (VP9)。
 
 ### 从源码构建
 
@@ -124,7 +125,7 @@ xmake b chromatic
 
 ## 实测效果
 
-`dist/chromatic-cloud/` 实跑日志显示：`Injected 4 plugins into main document` 在 hook 安装完成后约 90 ms 触发，`Processed 1 manipulators` 正常执行；界面中「Chromatic Cloud」角标、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。
+`dist/chromatic-cloud/` 实跑日志显示：`Injected 5 plugins into main document` 在 hook 安装完成后约 90 ms 触发，`Processed 1 manipulators` 正常执行；界面中「Chromatic Cloud」角标、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。页面内 `betterncm.fs` 的 `exists`、`mount_file`、`read_dir` 与 `/api/app/datapath` 均返回 200；`cc-skin` 加载自定义图片背景后 `<img data-cc-skin-media>` 成功解码显示（截图确认）。
 
 ## 来源与许可 / Attribution & License
 

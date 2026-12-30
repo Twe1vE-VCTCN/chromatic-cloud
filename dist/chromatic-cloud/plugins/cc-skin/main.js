@@ -1,0 +1,378 @@
+// Chromatic Cloud Skin: custom local image/video background, no Wallpaper Engine integration.
+const CC_SKIN_CONFIG_KEY = "cc-skin.config"
+const CC_SKIN_DEFAULTS = {
+  enabled: true,
+  path: "",
+  blur: 6,
+  shade: 0.35,
+  opacity: 1,
+  fit: "cover",
+  muted: true
+}
+const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
+const VIDEO_RE = /\.(mp4|webm|mov|mkv|ogg|ogv)$/i
+const IMAGE_FILTER = "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.svg"
+const VIDEO_FILTER = "*.webm;*.mp4;*.mov;*.mkv;*.ogg"
+
+let cfg = Object.assign({}, CC_SKIN_DEFAULTS)
+let layer = null
+let shade = null
+let media = null
+let mountedUrl = ""
+let statusText = ""
+let statusIsError = false
+let statusListeners = []
+
+function cloneDefaults() {
+  return Object.assign({}, CC_SKIN_DEFAULTS)
+}
+
+function sanitize(raw) {
+  const out = cloneDefaults()
+  if (!raw || typeof raw !== "object") return out
+  if (typeof raw.enabled === "boolean") out.enabled = raw.enabled
+  if (typeof raw.path === "string") out.path = raw.path.trim()
+  if (raw.blur !== undefined) out.blur = Math.max(0, Math.min(30, Number(raw.blur) || 0))
+  if (raw.shade !== undefined) out.shade = Math.max(0, Math.min(0.9, Number(raw.shade) || 0))
+  if (raw.opacity !== undefined) out.opacity = Math.max(0.1, Math.min(1, Number(raw.opacity) || 1))
+  if (raw.fit === "cover" || raw.fit === "contain") out.fit = raw.fit
+  if (typeof raw.muted === "boolean") out.muted = raw.muted
+  return out
+}
+
+// betterncm_config.json uses a minimal parser that does not unescape quotes,
+// so persist percent-encoded JSON (only [A-Za-z0-9_.-%] characters).
+function encodeConfig(obj) {
+  return encodeURIComponent(JSON.stringify(obj))
+}
+
+function decodeConfig(raw) {
+  if (!raw) return null
+  const text = raw.charAt(0) === "{" ? raw : decodeURIComponent(raw)
+  return sanitize(JSON.parse(text))
+}
+
+function loadConfig() {
+  let raw = ""
+  try {
+    if (window.betterncm_native && window.betterncm_native.app) {
+      raw = window.betterncm_native.app.readConfig(CC_SKIN_CONFIG_KEY, "")
+    }
+  } catch (e) {}
+  if (!raw) {
+    try { raw = localStorage.getItem(CC_SKIN_CONFIG_KEY) || "" } catch (e) {}
+  }
+  try {
+    cfg = decodeConfig(raw) || cloneDefaults()
+  } catch (e) {
+    cfg = cloneDefaults()
+  }
+}
+
+function saveConfig() {
+  const text = encodeConfig(cfg)
+  try {
+    if (window.betterncm_native && window.betterncm_native.app) {
+      window.betterncm_native.app.writeConfig(CC_SKIN_CONFIG_KEY, text)
+    } else if (window.betterncm && window.betterncm.app) {
+      window.betterncm.app.writeConfig(CC_SKIN_CONFIG_KEY, text)
+    }
+  } catch (e) {}
+  try { localStorage.setItem(CC_SKIN_CONFIG_KEY, text) } catch (e) {}
+}
+
+function setStatus(text, isError) {
+  statusText = text || ""
+  statusIsError = !!isError
+  statusListeners.forEach(fn => {
+    try { fn(statusText, statusIsError) } catch (e) {}
+  })
+}
+
+function onStatus(fn) {
+  statusListeners.push(fn)
+  fn(statusText, statusIsError)
+  return () => {
+    statusListeners = statusListeners.filter(x => x !== fn)
+  }
+}
+
+function isVideo(path) {
+  return VIDEO_RE.test(path || "")
+}
+
+function isSupported(path) {
+  return IMAGE_RE.test(path || "") || VIDEO_RE.test(path || "")
+}
+
+function ensureLayer() {
+  if (layer && layer.isConnected) return layer
+  layer = document.createElement("div")
+  layer.setAttribute("data-cc-skin-layer", "1")
+  shade = document.createElement("div")
+  shade.setAttribute("data-cc-skin-shade", "1")
+  layer.appendChild(shade)
+  document.body.insertBefore(layer, document.body.firstChild)
+  return layer
+}
+
+function applyVars() {
+  if (!layer) return
+  layer.style.setProperty("--cc-skin-fit", cfg.fit || "cover")
+  layer.style.setProperty("--cc-skin-blur", (cfg.blur || 0) + "px")
+  layer.style.setProperty("--cc-skin-opacity", String(cfg.opacity == null ? 1 : cfg.opacity))
+  layer.style.setProperty("--cc-skin-shade", String(cfg.shade == null ? 0.35 : cfg.shade))
+}
+
+function clearMedia() {
+  if (media) {
+    try {
+      if (media.tagName === "VIDEO") {
+        media.pause()
+        media.removeAttribute("src")
+        media.load()
+      }
+    } catch (e) {}
+    media.remove()
+    media = null
+  }
+  mountedUrl = ""
+}
+
+function replaceMedia(node) {
+  clearMedia()
+  media = node
+  layer.insertBefore(node, shade)
+}
+
+function mountMedia(url) {
+  const video = isVideo(cfg.path)
+  const node = document.createElement(video ? "video" : "img")
+  node.setAttribute("data-cc-skin-media", "1")
+  node.setAttribute("data-cc-skin-src", cfg.path)
+  if (video) {
+    node.autoplay = true
+    node.loop = true
+    node.muted = cfg.muted !== false
+    node.playsInline = true
+    node.setAttribute("playsinline", "")
+    node.setAttribute("webkit-playsinline", "")
+  }
+  node.onerror = () => {
+    setStatus("媒体加载/解码失败：图片推荐 PNG/JPG/WebP，视频推荐 WebM(VP9)；MP4 取决于客户端 CEF 编解码器", true)
+  }
+  node.onload = () => setStatus("")
+  node.onloadeddata = () => setStatus("")
+  replaceMedia(node)
+  mountedUrl = url
+  node.src = url
+  if (video) {
+    try {
+      const p = node.play()
+      if (p && typeof p.catch === "function") p.catch(() => {})
+    } catch (e) {}
+  }
+}
+
+function apply() {
+  ensureLayer()
+  applyVars()
+  const active = !!cfg.enabled && !!cfg.path
+  document.documentElement.setAttribute("data-cc-skin-on", active ? "1" : "0")
+  document.body.setAttribute("data-cc-skin-on", active ? "1" : "0")
+
+  if (!active) {
+    clearMedia()
+    setStatus("")
+    return Promise.resolve(false)
+  }
+  if (!isSupported(cfg.path)) {
+    clearMedia()
+    setStatus("不支持的文件类型：" + cfg.path, true)
+    return Promise.resolve(false)
+  }
+  if (!window.betterncm || !window.betterncm.fs) {
+    setStatus("betterncm.fs 桥接不可用", true)
+    return Promise.resolve(false)
+  }
+
+  return window.betterncm.fs.exists(cfg.path).then(exists => {
+    if (!exists) {
+      clearMedia()
+      setStatus("背景文件不存在：" + cfg.path, true)
+      return false
+    }
+    return window.betterncm.fs.mountFile(cfg.path).then(url => {
+      if (!url) {
+        setStatus("无法挂载背景文件：" + cfg.path, true)
+        return false
+      }
+      mountMedia(url)
+      return true
+    })
+  }).catch(err => {
+    clearMedia()
+    setStatus("读取背景失败：" + String(err), true)
+    return false
+  })
+}
+
+function setConfig(patch) {
+  cfg = sanitize(Object.assign({}, cfg, patch || {}))
+  saveConfig()
+  return apply()
+}
+
+function chooseFile(kind) {
+  if (!window.betterncm || !window.betterncm.app) {
+    setStatus("文件选择桥接不可用", true)
+    return Promise.resolve("")
+  }
+  const filter = kind === "video" ? VIDEO_FILTER : IMAGE_FILTER
+  let initialDir = ""
+  if (cfg.path) {
+    const idx = Math.max(cfg.path.lastIndexOf("\\"), cfg.path.lastIndexOf("/"))
+    if (idx > 0) initialDir = cfg.path.slice(0, idx)
+  }
+  return window.betterncm.app.openFileDialog(filter, initialDir).then(picked => {
+    if (!picked) return ""
+    return setConfig({ path: picked.trim(), enabled: true })
+      .then(() => picked.trim())
+  }).catch(err => {
+    setStatus("选择文件失败：" + String(err), true)
+    return ""
+  })
+}
+
+function el(tag, attrs, text) {
+  const node = document.createElement(tag)
+  if (attrs) for (const k in attrs) node.setAttribute(k, attrs[k])
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+function sliderRow(label, min, max, step, value, format, onChange) {
+  const row = el("div", { class: "cc-skin-row" })
+  row.appendChild(el("span", {}, label))
+  const input = document.createElement("input")
+  input.type = "range"
+  input.min = String(min)
+  input.max = String(max)
+  input.step = String(step)
+  input.value = String(value)
+  const val = el("span", { class: "cc-skin-val" }, format(value))
+  input.oninput = () => {
+    const n = Number(input.value)
+    val.textContent = format(n)
+    onChange(n)
+  }
+  row.appendChild(input)
+  row.appendChild(val)
+  return row
+}
+
+function buildSettings(container) {
+  const box = el("div", { class: "cc-skin-box" })
+
+  const pathRow = el("div", { class: "cc-skin-path" })
+  const refreshPath = () => {
+    pathRow.textContent = cfg.path ? ("当前背景：" + cfg.path) : "当前背景：无（使用客户端默认主题）"
+  }
+  refreshPath()
+  box.appendChild(pathRow)
+
+  const status = el("div", { class: "cc-skin-note" })
+  const off = onStatus((text, isError) => {
+    status.textContent = text
+    status.className = text ? (isError ? "cc-skin-err" : "cc-skin-note") : "cc-skin-note"
+  })
+  // Container is rebuilt on every settings open; drop the previous listener.
+  const prev = container.__ccSkinOff
+  if (prev) prev()
+  container.__ccSkinOff = off
+
+  const actions = el("div", { class: "cc-actions" })
+  const imgBtn = el("button", { class: "cc-btn" }, "选择图片…")
+  imgBtn.onclick = () => chooseFile("image").then(refreshPath)
+  const vidBtn = el("button", { class: "cc-btn" }, "选择视频…")
+  vidBtn.onclick = () => chooseFile("video").then(refreshPath)
+  const clearBtn = el("button", { class: "cc-btn cc-danger" }, "恢复默认")
+  clearBtn.onclick = () => {
+    setConfig({ path: "", enabled: true }).then(refreshPath)
+  }
+  actions.appendChild(imgBtn)
+  actions.appendChild(vidBtn)
+  actions.appendChild(clearBtn)
+  box.appendChild(actions)
+
+  const enableRow = el("label", { class: "cc-skin-row" })
+  const enableCb = document.createElement("input")
+  enableCb.type = "checkbox"
+  enableCb.checked = !!cfg.enabled
+  enableCb.onchange = () => setConfig({ enabled: enableCb.checked })
+  enableRow.appendChild(enableCb)
+  enableRow.appendChild(document.createTextNode(" 启用自定义背景"))
+  box.appendChild(enableRow)
+
+  box.appendChild(sliderRow("模糊", 0, 30, 1, cfg.blur, v => v + "px",
+    v => setConfig({ blur: v })))
+  box.appendChild(sliderRow("暗化", 0, 0.9, 0.05, cfg.shade,
+    v => Math.round(v * 100) + "%", v => setConfig({ shade: v })))
+  box.appendChild(sliderRow("不透明度", 0.1, 1, 0.05, cfg.opacity,
+    v => Math.round(v * 100) + "%", v => setConfig({ opacity: v })))
+
+  const fitRow = el("div", { class: "cc-skin-row" })
+  fitRow.appendChild(el("span", {}, "填充"))
+  const fit = document.createElement("select")
+  for (const [val, label] of [["cover", "铺满裁切"], ["contain", "完整适应"]]) {
+    const opt = document.createElement("option")
+    opt.value = val
+    opt.textContent = label
+    fit.appendChild(opt)
+  }
+  fit.value = cfg.fit || "cover"
+  fit.onchange = () => setConfig({ fit: fit.value })
+  fitRow.appendChild(fit)
+  box.appendChild(fitRow)
+
+  const muteRow = el("label", { class: "cc-skin-row" })
+  const muteCb = document.createElement("input")
+  muteCb.type = "checkbox"
+  muteCb.checked = cfg.muted !== false
+  muteCb.onchange = () => setConfig({ muted: muteCb.checked })
+  muteRow.appendChild(muteCb)
+  muteRow.appendChild(document.createTextNode(" 视频静音循环播放"))
+  box.appendChild(muteRow)
+
+  box.appendChild(status)
+  box.appendChild(el("div", { class: "cc-skin-note" },
+    "视频建议 WebM(VP9)，MP4 是否可解码取决于客户端内置编解码器；仅覆盖网页内容区，原生标题栏不变。不含 Wallpaper Engine 动态壁纸联动。"))
+
+  container.appendChild(box)
+}
+
+window.__ccSkin = {
+  getConfig: () => Object.assign({}, cfg),
+  setConfig,
+  apply,
+  chooseFile
+}
+
+plugin.onLoad(function () {
+  loadConfig()
+  apply()
+})
+
+plugin.onConfig(function ({ container }) {
+  buildSettings(container || document.createElement("div"))
+})
+
+plugin.onUnload(function () {
+  clearMedia()
+  document.documentElement.setAttribute("data-cc-skin-on", "0")
+  document.body.setAttribute("data-cc-skin-on", "0")
+  if (layer) layer.remove()
+  layer = null
+  shade = null
+  statusListeners = []
+})
