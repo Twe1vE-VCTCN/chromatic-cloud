@@ -115,6 +115,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
   - `ui-cleaner`：隐藏客户端更新提示与推广横幅，不改动付费/版权内容，可在设置中开关；
   - `theme-tweak`：自定义圆形角标/面板强调色与侧栏毛玻璃强度，设置面板提供 6 个色板（天青 / 薄荷 / 丁香 / 琥珀 / 玫瑰 / 珍珠）与「侧栏毛玻璃」滑块，演示 `plugin.onConfig`；
   - `hello-cloud.plugin`（`packages/`）：示例 `.plugin` 包，按 `Ctrl+Alt+C` 显示已加载插件数。
+- **插件兼容性**：对 Enlysure 源 88 个 BetterNCM 插件的逐个分析与 18 个插件的实机加载结果见 [docs/betterncm-compat.md](docs/betterncm-compat.md)（A 级零改动可用 29 个、B 级补 API 后可用 50 个、C 级原生插件 9 个）。
 - **插件市场源列表**：沿用 1.3.4「换源」后的官方源（腾讯云热更新 `sources.json`、GitHub Packed Plugins 两个地址、GitCode 镜像、BetterNCM API），可在面板「插件源 (1.3.4)」标签查看。
 
 > 说明：插件 JS 运行在网易云音乐 CEF 页面上下文中，可使用标准 DOM API 与上述 `betterncm.fs` 桥。原生窗口标题栏不属于网页 DOM，换肤只覆盖网页内容区；视频编码能否解码取决于客户端内置 CEF 编解码器，推荐 WebM (VP9)。
