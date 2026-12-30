@@ -1,9 +1,13 @@
 /*
- * chromatic_gui.c - 中文原生 Win32 图形界面启动器
+ * chromatic_gui.c - Chromatic Cloud 启动器（Win32 自绘界面）
+ *
+ * 视觉规则见仓库根目录 DESIGN.md：近黑底、细线分组、唯一珍珠色主按钮，
+ * 颜色只表示状态（就绪 / 监视中 / 已停止）与日志级别。
  * 编译（MSVC x64）：见 build_loader.bat
  */
 #include "loader_core.h"
 #include <commdlg.h>
+#include <commctrl.h>
 #include <shellapi.h>
 #include <uxtheme.h>
 #include <process.h>
@@ -16,6 +20,7 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "uxtheme.lib")
 
@@ -24,7 +29,6 @@
 
 #define ID_EDIT_TARGET   101
 #define ID_BTN_BROWSE_T  102
-#define ID_LBL_HINT      103
 #define ID_EDIT_ARGS     104
 #define ID_EDIT_DLL      105
 #define ID_BTN_BROWSE_D  106
@@ -38,49 +42,28 @@
 #define ID_BTN_STOP      114
 #define ID_LOG           115
 #define ID_BTN_CLEAR     116
-#define ID_LBL_LOG       117
-#define ID_LBL_POLL      118
-#define ID_LBL_PID       119
 
-#define COL_BG      RGB(18, 22, 26)
-#define COL_HEADER  RGB(25, 31, 38)
-#define COL_SURFACE RGB(28, 35, 43)
-#define COL_BORDER  RGB(46, 57, 69)
-#define COL_TEXT    RGB(230, 237, 243)
-#define COL_MUTED   RGB(139, 152, 165)
-#define COL_ACCENT  RGB(45, 212, 191)
-#define COL_OK      RGB(74, 222, 128)
-#define COL_WARN    RGB(251, 191, 36)
-#define COL_ERR     RGB(251, 113, 133)
-#define COL_INFO    RGB(125, 211, 252)
+/* ---- tokens (DESIGN.md) ---- */
+#define COL_GROUND     RGB(8, 10, 13)
+#define COL_SURFACE    RGB(15, 18, 23)
+#define COL_WELL       RGB(21, 26, 33)
+#define COL_HAIRLINE   RGB(34, 38, 46)
+#define COL_HAIRLINE_2 RGB(54, 59, 69)
+#define COL_INK        RGB(243, 245, 248)
+#define COL_INK_2      RGB(163, 168, 177)
+#define COL_INK_3      RGB(110, 114, 122)
+#define COL_PEARL      RGB(243, 245, 248)
+#define COL_PEARL_DOWN RGB(216, 220, 228)
+#define COL_ON_PEARL   RGB(10, 12, 16)
+#define COL_ROSE       RGB(245, 169, 184)
+#define COL_AMBER      RGB(247, 210, 122)
+#define COL_SKY        RGB(156, 201, 242)
+#define COL_MINT       RGB(168, 224, 192)
 
-static HWND g_hwnd = NULL;
-static HWND g_hLog = NULL;
-static HWND g_hTarget = NULL;
-static HWND g_hArgs = NULL;
-static HWND g_hDll = NULL;
-static HWND g_hWatch = NULL;
-static HWND g_hPoll = NULL;
-static HWND g_hPid = NULL;
-static HWND g_hHint = NULL;
-static HWND g_hBtnStart = NULL;
-static HWND g_hBtnStop = NULL;
-static HWND g_hBtnAttach = NULL;
-
-static HFONT g_fontUI = NULL;
-static HFONT g_fontTitle = NULL;
-static HFONT g_fontSmall = NULL;
-static HFONT g_fontBtn = NULL;
-static HBRUSH g_brushBg = NULL;
-static HBRUSH g_brushHeader = NULL;
-static HBRUSH g_brushAccent = NULL;
-static HBRUSH g_brushSurface = NULL;
-
-static HANDLE g_hStopEvent = NULL;
-static HANDLE g_hWorker = NULL;
-static volatile BOOL g_running = FALSE;
-static int g_status = 0; /* 0=就绪 1=运行中 2=已停止 */
-static int g_hint_state = 0; /* 0=未填 1=正常 2=错误 */
+/* button kinds */
+#define BK_PRIMARY 0
+#define BK_GHOST   1
+#define BK_QUIET   2
 
 typedef struct {
     wchar_t target[4096];
@@ -91,18 +74,87 @@ typedef struct {
     DWORD attach_pid; /* 0 = 启动模式 */
 } LaunchConfig;
 
-static HWND add_ctrl(HWND parent, const wchar_t *cls, const wchar_t *text,
-                     DWORD style, int id, HFONT font) {
-    HWND h = CreateWindowExW(0, cls, text, style | WS_CHILD | WS_VISIBLE,
-                             0, 0, 100, 24, parent, (HMENU)(INT_PTR)id,
-                             (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE), NULL);
-    if (h) {
-        SetWindowTheme(h, L"DarkMode_Explorer", NULL);
-        if (font) SendMessageW(h, WM_SETFONT, (WPARAM)font, TRUE);
-    }
-    return h;
+typedef struct {
+    HWND hwnd;
+    const wchar_t *label;
+    int kind;
+    RECT rc;
+} Btn;
+
+static HWND g_hwnd = NULL;
+static HWND g_hLog = NULL;
+static HWND g_hTarget = NULL;
+static HWND g_hArgs = NULL;
+static HWND g_hDll = NULL;
+static HWND g_hWatch = NULL;
+static HWND g_hPoll = NULL;
+static HWND g_hPid = NULL;
+static HWND g_hBtnStart = NULL;
+static HWND g_hBtnStop = NULL;
+static HWND g_hBtnAttach = NULL;
+
+static HFONT g_fontTitle = NULL;
+static HFONT g_fontSection = NULL;
+static HFONT g_fontUI = NULL;
+static HFONT g_fontMeta = NULL;
+static HFONT g_fontMono = NULL;
+static HFONT g_fontBtn = NULL;
+
+static HBRUSH g_brushGround = NULL;
+static HBRUSH g_brushWell = NULL;
+static HBRUSH g_brushSurface = NULL;
+
+static HANDLE g_hStopEvent = NULL;
+static HANDLE g_hWorker = NULL;
+static volatile BOOL g_running = FALSE;
+static int g_status = 0;      /* 0=就绪 1=监视中 2=已停止 */
+static int g_hint_state = 0;  /* 0=未填 1=正常 2=错误 */
+static BOOL g_watch = TRUE;
+static int g_focus_id = 0;
+
+static float g_scale = 1.0f;
+
+/* painted rects, filled by layout() */
+static RECT g_rcGroupA, g_rcGroupB, g_rcGroupC, g_rcGroupLog;
+static RECT g_rcTarget, g_rcArgs, g_rcDll, g_rcPoll, g_rcPid;
+static RECT g_rcHint, g_rcStatus, g_rcWatch;
+
+static Btn g_btnBrowseT, g_btnBrowseD, g_btnScripts, g_btnSave;
+static Btn g_btnStart, g_btnAttach, g_btnStop, g_btnClear;
+
+static int S(int v) { return (int)(v * g_scale + 0.5f); }
+
+static void fill_round(HDC hdc, RECT r, int radius, COLORREF fill) {
+    HBRUSH br = CreateSolidBrush(fill);
+    HBRUSH old = (HBRUSH)SelectObject(hdc, br);
+    HPEN pen = CreatePen(PS_SOLID, 1, fill);
+    HPEN oldp = (HPEN)SelectObject(hdc, pen);
+    RoundRect(hdc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
+    SelectObject(hdc, oldp);
+    SelectObject(hdc, old);
+    DeleteObject(pen);
+    DeleteObject(br);
 }
 
+static void stroke_round(HDC hdc, RECT r, int radius, COLORREF color, int width) {
+    HPEN pen = CreatePen(PS_SOLID, width, color);
+    HPEN oldp = (HPEN)SelectObject(hdc, pen);
+    HBRUSH oldb = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    RoundRect(hdc, r.left, r.top, r.right, r.bottom, radius * 2, radius * 2);
+    SelectObject(hdc, oldb);
+    SelectObject(hdc, oldp);
+    DeleteObject(pen);
+}
+
+static void draw_text(HDC hdc, const wchar_t *s, RECT r, HFONT font, COLORREF color, UINT fmt) {
+    HFONT old = (HFONT)SelectObject(hdc, font);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, color);
+    DrawTextW(hdc, s, -1, &r, fmt);
+    SelectObject(hdc, old);
+}
+
+/* ---------- logging ---------- */
 static void utf8_to_wide_buf(const char *src, wchar_t *dst, size_t cch) {
     wchar_t *w = loader_utf8_to_wide(src);
     if (w) {
@@ -116,7 +168,7 @@ static void utf8_to_wide_buf(const char *src, wchar_t *dst, size_t cch) {
 static void wide_to_utf8_buf(const wchar_t *src, char *dst, size_t cb) {
     int n = WideCharToMultiByte(CP_UTF8, 0, src, -1, NULL, 0, NULL, NULL);
     if (n <= 0 || (size_t)n > cb) { dst[0] = '\0'; return; }
-    WideCharToMultiByte(CP_UTF8, 0, src, -1, dst, n, NULL, NULL);
+    WideCharToMultiByte(CP_UTF8, 0, src, -1, dst, cb, NULL, NULL);
 }
 
 static void gui_log(LogLevel level, const char *msg, void *user) {
@@ -131,7 +183,7 @@ static void gui_log(LogLevel level, const char *msg, void *user) {
     size_t cap = wcslen(body) + 128;
     wchar_t *line = (wchar_t *)calloc(cap, sizeof(wchar_t));
     if (line) {
-        swprintf(line, cap, L"[%02d:%02d:%02d] [%s] %s",
+        swprintf(line, cap, L"%02d:%02d:%02d  %s  %s",
                  t.tm_hour, t.tm_min, t.tm_sec, tag, body);
         PostMessageW(g_hwnd, WM_APP_LOG, (WPARAM)level, (LPARAM)line);
     }
@@ -154,16 +206,12 @@ static void refresh_target_hint(void) {
     GetWindowTextW(g_hTarget, path, 4096);
     if (!path[0]) {
         g_hint_state = 0;
-        SetWindowTextW(g_hHint, L"请先选择要注入的 64 位程序（QQNT / Chrome / Edge 等），点击「浏览…」");
     } else if (!loader_file_exists(path)) {
         g_hint_state = 2;
-        SetWindowTextW(g_hHint, L"× 找不到该文件，请检查路径是否正确");
     } else if (!loader_is_64bit_image(path)) {
         g_hint_state = 2;
-        SetWindowTextW(g_hHint, L"× 这是 32 位程序，无法注入 64 位内核");
     } else {
         g_hint_state = 1;
-        SetWindowTextW(g_hHint, L"✓ 已识别 64 位可执行文件，可以启动");
     }
     InvalidateRect(g_hwnd, NULL, FALSE);
 }
@@ -177,6 +225,7 @@ static void set_running_ui(BOOL running) {
     InvalidateRect(g_hwnd, NULL, FALSE);
 }
 
+/* ---------- config ---------- */
 static void load_config(void) {
     wchar_t path[MAX_PATH];
     loader_get_exe_dir(path, MAX_PATH);
@@ -206,7 +255,7 @@ static void load_config(void) {
         } else if (_stricmp(key, "dll") == 0 && val[0]) {
             wchar_t w[4096]; utf8_to_wide_buf(val, w, 4096); SetWindowTextW(g_hDll, w);
         } else if (_stricmp(key, "watch_children") == 0) {
-            SendMessageW(g_hWatch, BM_SETCHECK, atoi(val) ? BST_CHECKED : BST_UNCHECKED, 0);
+            g_watch = atoi(val) ? TRUE : FALSE;
         } else if (_stricmp(key, "poll_ms") == 0) {
             wchar_t w[32]; swprintf(w, 32, L"%d", atoi(val)); SetWindowTextW(g_hPoll, w);
         }
@@ -235,7 +284,7 @@ static void save_config(void) {
         "watch_children=%d\n"
         "poll_ms=%s\n",
         t, a, d[0] ? d : "chromatic.dll",
-        SendMessageW(g_hWatch, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0,
+        g_watch ? 1 : 0,
         p[0] ? p : "15");
     fclose(fp);
 }
@@ -249,7 +298,7 @@ static void read_config(LaunchConfig *cfg) {
     GetWindowTextW(g_hPoll, wp, 32);
     int poll = _wtoi(wp);
     cfg->poll_ms = (poll >= 1 && poll <= 1000) ? poll : 15;
-    cfg->watch = (SendMessageW(g_hWatch, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
+    cfg->watch = g_watch ? 1 : 0;
 }
 
 static wchar_t *pick_file(HWND hwnd, const wchar_t *title, const wchar_t *current) {
@@ -292,7 +341,6 @@ static unsigned __stdcall worker_thread(void *param) {
     wchar_t exe_dir[MAX_PATH];
     loader_get_exe_dir(exe_dir, MAX_PATH);
     wchar_t *dll_path = _wcsdup(cfg->dll[0] ? cfg->dll : L"chromatic.dll");
-    /* If relative DLL path, resolve against launcher directory */
     if (dll_path && dll_path[1] != L':' && dll_path[0] != L'\\') {
         wchar_t full[MAX_PATH];
         swprintf(full, MAX_PATH, L"%s\\%s", exe_dir, dll_path);
@@ -330,7 +378,6 @@ static unsigned __stdcall worker_thread(void *param) {
         wchar_t *slash = wcsrchr(target_dir, L'\\');
         if (slash) *slash = L'\0';
 
-        /* cfg->args is wide already; build command line directly */
         DWORD cmd_len = (DWORD)wcslen(cfg->target) + (DWORD)wcslen(cfg->args) + 16;
         wchar_t *cmdline = (wchar_t *)calloc(cmd_len, sizeof(wchar_t));
         if (cmdline) {
@@ -413,209 +460,455 @@ static void start_worker(LaunchConfig *cfg) {
     }
 }
 
-static void layout_controls(int w, int h) {
-    const int m = 24;
-    const int label_w = 84;
-    const int field_x = m + label_w + 8;
-    const int btn_w = 96;
-    int row_y = 96;
+/* ---------- layout ---------- */
+static void place(HWND h, RECT r) {
+    if (h) MoveWindow(h, r.left, r.top, r.right - r.left, r.bottom - r.top, TRUE);
+}
 
-    MoveWindow(g_hTarget, field_x, row_y, w - field_x - btn_w - 12 - m, 30, TRUE);
-    MoveWindow(GetDlgItem(g_hwnd, ID_BTN_BROWSE_T), w - btn_w - m, row_y, btn_w, 30, TRUE);
-    MoveWindow(g_hHint, field_x, row_y + 34, w - field_x - m, 20, TRUE);
+static void layout(int w, int h) {
+    const int m = S(28);    /* outer margin */
+    const int pad = S(20);  /* group padding */
+    const int gap = S(18);  /* gap between groups */
+    const int rowH = S(36);
+    const int capH = S(44);
+    const int btnW = S(104);
+    const int titleH = S(34); /* group title + breathing room */
+    const int capGap = S(20); /* caption above a field */
 
-    row_y = 162;
-    MoveWindow(g_hArgs, field_x, row_y, w - field_x - m, 30, TRUE);
+    int gw = w - 2 * m;
+    int fx = m + pad, fw = gw - 2 * pad;
+    int y = S(104);
 
-    row_y = 206;
-    MoveWindow(g_hDll, field_x, row_y, w - field_x - btn_w - 12 - m, 30, TRUE);
-    MoveWindow(GetDlgItem(g_hwnd, ID_BTN_BROWSE_D), w - btn_w - m, row_y, btn_w, 30, TRUE);
+    /* Group A: 目标程序 */
+    int aH = pad + titleH + rowH + S(10) + S(18) + pad;
+    SetRect(&g_rcGroupA, m, y, m + gw, y + aH);
+    int ay = y + pad + titleH;
+    SetRect(&g_rcTarget, fx, ay, fx + fw - btnW - S(10), ay + rowH);
+    SetRect(&g_btnBrowseT.rc, fx + fw - btnW, ay, fx + fw, ay + rowH);
+    SetRect(&g_rcHint, fx, ay + rowH + S(10), fx + fw, ay + rowH + S(28));
+    y += aH + gap;
 
-    row_y = 252;
-    MoveWindow(g_hWatch, field_x, row_y, 150, 26, TRUE);
-    MoveWindow(GetDlgItem(g_hwnd, ID_LBL_POLL), field_x + 158, row_y + 3, 86, 20, TRUE);
-    MoveWindow(g_hPoll, field_x + 240, row_y, 62, 26, TRUE);
-    MoveWindow(GetDlgItem(g_hwnd, ID_BTN_SCRIPTS), w - 220 - m, row_y, 104, 28, TRUE);
-    MoveWindow(GetDlgItem(g_hwnd, ID_BTN_SAVE), w - 104 - m, row_y, 104, 28, TRUE);
+    /* Group B: 启动参数与注入模块 */
+    int bH = pad + titleH + capGap + rowH + S(14) + capGap + rowH + pad;
+    SetRect(&g_rcGroupB, m, y, m + gw, y + bH);
+    int by = y + pad + titleH + capGap;
+    SetRect(&g_rcArgs, fx, by, fx + fw, by + rowH);
+    by += rowH + S(14) + capGap;
+    SetRect(&g_rcDll, fx, by, fx + fw - btnW - S(10), by + rowH);
+    SetRect(&g_btnBrowseD.rc, fx + fw - btnW, by, fx + fw, by + rowH);
+    y += bH + gap;
 
-    row_y = 296;
-    MoveWindow(g_hBtnStart, m, row_y, 196, 40, TRUE);
-    MoveWindow(GetDlgItem(g_hwnd, ID_LBL_PID), m + 212, row_y + 10, 42, 20, TRUE);
-    MoveWindow(g_hPid, m + 258, row_y + 4, 82, 28, TRUE);
-    MoveWindow(g_hBtnAttach, m + 348, row_y + 4, 116, 28, TRUE);
-    MoveWindow(g_hBtnStop, w - 140 - m, row_y + 4, 140, 28, TRUE);
+    /* Group C: 选项与操作 */
+    int cH = pad + titleH + rowH + S(16) + capH + pad;
+    SetRect(&g_rcGroupC, m, y, m + gw, y + cH);
+    int cy = y + pad + titleH;
+    SetRect(&g_rcWatch, fx, cy, fx + S(180), cy + rowH);
+    SetRect(&g_rcPoll, fx + S(300), cy, fx + S(300) + S(76), cy + rowH);
+    SetRect(&g_btnSave.rc, fx + fw - S(104), cy, fx + fw, cy + rowH);
+    SetRect(&g_btnScripts.rc, fx + fw - S(104) - S(10) - S(128), cy,
+            fx + fw - S(104) - S(10), cy + rowH);
+    cy += rowH + S(16);
+    SetRect(&g_btnStart.rc, fx, cy, fx + S(220), cy + capH);
+    int pidX = fx + S(220) + S(28);
+    SetRect(&g_rcPid, pidX + S(42), cy + S(4), pidX + S(42) + S(96), cy + S(4) + rowH);
+    SetRect(&g_btnAttach.rc, g_rcPid.right + S(10), cy + S(4),
+            g_rcPid.right + S(10) + S(116), cy + S(4) + rowH);
+    SetRect(&g_btnStop.rc, fx + fw - S(124), cy + S(4), fx + fw, cy + S(4) + rowH);
+    y += cH + gap;
 
-    row_y = 352;
-    MoveWindow(GetDlgItem(g_hwnd, ID_LBL_LOG), m, row_y, w - 2 * m, 20, TRUE);
-    MoveWindow(g_hLog, m, row_y + 24, w - 2 * m, h - row_y - 24 - 42, TRUE);
-    MoveWindow(GetDlgItem(g_hwnd, ID_BTN_CLEAR), w - 92 - m, row_y, 92, 20, TRUE);
+    /* Log group: always stops above the footer line */
+    int logH = h - y - S(56);
+    if (logH < S(140)) logH = S(140);
+    SetRect(&g_rcGroupLog, m, y, m + gw, y + logH);
+    SetRect(&g_btnClear.rc, m + gw - pad - S(72), y + pad - S(2),
+            m + gw - pad, y + pad + S(26));
+    RECT lr = { m + pad, y + pad + titleH, m + gw - pad, y + logH - pad };
+    place(g_hLog, lr);
+
+    /* Status in the header */
+    SetRect(&g_rcStatus, w - m - S(132), S(32), w - m, S(32) + S(32));
+
+    place(g_hTarget, g_rcTarget);
+    place(g_hArgs, g_rcArgs);
+    place(g_hDll, g_rcDll);
+    place(g_hPoll, g_rcPoll);
+    place(g_hPid, g_rcPid);
+    place(g_hWatch, g_rcWatch);
+
+    place(g_btnBrowseT.hwnd, g_btnBrowseT.rc);
+    place(g_btnBrowseD.hwnd, g_btnBrowseD.rc);
+    place(g_btnScripts.hwnd, g_btnScripts.rc);
+    place(g_btnSave.hwnd, g_btnSave.rc);
+    place(g_btnStart.hwnd, g_btnStart.rc);
+    place(g_btnAttach.hwnd, g_btnAttach.rc);
+    place(g_btnStop.hwnd, g_btnStop.rc);
+    place(g_btnClear.hwnd, g_btnClear.rc);
+}
+
+/* ---------- painting ---------- */
+static void paint_group(HDC hdc, RECT r, const wchar_t *title) {
+    fill_round(hdc, r, S(14), COL_SURFACE);
+    stroke_round(hdc, r, S(14), COL_HAIRLINE, 1);
+    RECT t = { r.left + S(20), r.top + S(16), r.right - S(20), r.top + S(36) };
+    draw_text(hdc, title, t, g_fontSection, COL_INK, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void paint_field(HDC hdc, RECT r, int id) {
+    fill_round(hdc, r, S(10), COL_WELL);
+    BOOL focus = g_focus_id == id;
+    stroke_round(hdc, r, S(10), focus ? COL_SKY : COL_HAIRLINE_2, focus ? 2 : 1);
+}
+
+static void paint_frame(HDC hdc) {
+    RECT rc;
+    GetClientRect(g_hwnd, &rc);
+    FillRect(hdc, &rc, g_brushGround);
+
+    /* header */
+    HICON icon = LoadIconW((HINSTANCE)GetWindowLongPtrW(g_hwnd, GWLP_HINSTANCE), MAKEINTRESOURCEW(1));
+    if (icon) DrawIconEx(hdc, S(28), S(24), icon, S(40), S(40), 0, NULL, DI_NORMAL);
+    RECT t = { S(82), S(20), rc.right - S(180), S(48) };
+    draw_text(hdc, L"Chromatic Cloud", t, g_fontTitle, COL_INK, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    RECT sub = { S(82), S(50), rc.right - S(180), S(70) };
+    draw_text(hdc, L"启动器 · 注入内核", sub, g_fontMeta, COL_INK_3, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    HBRUSH hair = CreateSolidBrush(COL_HAIRLINE);
+    RECT line = { 0, S(88), rc.right, S(89) };
+    FillRect(hdc, &line, hair);
+    DeleteObject(hair);
+
+    /* status: dot + label, no fill */
+    const wchar_t *label = g_status == 1 ? L"监视中" : g_status == 2 ? L"已停止" : L"就绪";
+    COLORREF dot = g_status == 1 ? COL_MINT : g_status == 2 ? COL_AMBER : COL_SKY;
+    HBRUSH br = CreateSolidBrush(dot);
+    HBRUSH oldb = (HBRUSH)SelectObject(hdc, br);
+    Ellipse(hdc, g_rcStatus.left, g_rcStatus.top + S(11), g_rcStatus.left + S(10), g_rcStatus.top + S(21));
+    SelectObject(hdc, oldb);
+    DeleteObject(br);
+    RECT st = { g_rcStatus.left + S(18), g_rcStatus.top, g_rcStatus.right, g_rcStatus.bottom };
+    draw_text(hdc, label, st, g_fontUI, COL_INK_2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    paint_group(hdc, g_rcGroupA, L"目标程序");
+    paint_group(hdc, g_rcGroupB, L"启动参数与注入模块");
+    paint_group(hdc, g_rcGroupC, L"选项与操作");
+    paint_group(hdc, g_rcGroupLog, L"运行日志");
+
+    paint_field(hdc, g_rcTarget, ID_EDIT_TARGET);
+    paint_field(hdc, g_rcArgs, ID_EDIT_ARGS);
+    paint_field(hdc, g_rcDll, ID_EDIT_DLL);
+    paint_field(hdc, g_rcPoll, ID_EDIT_POLL);
+    paint_field(hdc, g_rcPid, ID_EDIT_PID);
+
+    RECT c;
+    SetRect(&c, g_rcArgs.left, g_rcArgs.top - S(20), g_rcArgs.right, g_rcArgs.top - S(2));
+    draw_text(hdc, L"启动参数", c, g_fontMeta, COL_INK_3, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    SetRect(&c, g_rcDll.left, g_rcDll.top - S(20), g_rcDll.right, g_rcDll.top - S(2));
+    draw_text(hdc, L"注入模块", c, g_fontMeta, COL_INK_3, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    SetRect(&c, g_rcPoll.left - S(120), g_rcPoll.top, g_rcPoll.left - S(12), g_rcPoll.bottom);
+    draw_text(hdc, L"轮询间隔 (ms)", c, g_fontMeta, COL_INK_3, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    SetRect(&c, g_rcPid.left - S(42), g_rcPid.top, g_rcPid.left - S(8), g_rcPid.bottom);
+    draw_text(hdc, L"PID", c, g_fontMeta, COL_INK_3, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+
+    const wchar_t *hint = g_hint_state == 1 ? L"已识别 64 位可执行文件，可以启动"
+                      : g_hint_state == 2 ? L"路径无效，或不是 64 位程序"
+                      : L"选择网易云音乐的 cloudmusic.exe，或其他 Chromium 内核程序";
+    COLORREF hc = g_hint_state == 1 ? COL_MINT : g_hint_state == 2 ? COL_ROSE : COL_INK_3;
+    draw_text(hdc, hint, g_rcHint, g_fontMeta, hc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    RECT f = { S(28), rc.bottom - S(34), rc.right - S(28), rc.bottom - S(12) };
+    draw_text(hdc, L"MSVC x64 · 静态运行库 · 支持网易云音乐 / QQNT / Chrome / Edge 等 Chromium 内核程序",
+              f, g_fontMeta, COL_INK_3, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void paint_button(DRAWITEMSTRUCT *di, const Btn *b) {
+    HDC hdc = di->hDC;
+    RECT r = di->rcItem;
+    HBRUSH under = CreateSolidBrush(COL_SURFACE);
+    FillRect(hdc, &r, under);
+    DeleteObject(under);
+    BOOL dis = (di->itemState & ODS_DISABLED) != 0;
+    BOOL down = (di->itemState & ODS_SELECTED) != 0;
+    BOOL hot = GetPropW(di->hwndItem, L"cchover") != NULL;
+
+    if (b->kind == BK_PRIMARY) {
+        fill_round(hdc, r, S(12), dis ? COL_WELL : (down ? COL_PEARL_DOWN : COL_PEARL));
+        draw_text(hdc, b->label, r, g_fontBtn, dis ? COL_INK_3 : COL_ON_PEARL,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        return;
+    }
+    if (b->kind == BK_QUIET) {
+        if (hot || down) fill_round(hdc, r, S(10), RGB(24, 28, 35));
+        draw_text(hdc, b->label, r, g_fontUI, dis ? COL_INK_3 : (hot ? COL_INK : COL_INK_2),
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        return;
+    }
+    if (hot) fill_round(hdc, r, S(10), RGB(26, 31, 39));
+    stroke_round(hdc, r, S(10), dis ? COL_HAIRLINE : (hot ? RGB(72, 78, 90) : COL_HAIRLINE_2), 1);
+    draw_text(hdc, b->label, r, g_fontUI, dis ? COL_INK_3 : COL_INK,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void paint_checkbox(DRAWITEMSTRUCT *di) {
+    HDC hdc = di->hDC;
+    RECT r = di->rcItem;
+    HBRUSH under = CreateSolidBrush(COL_SURFACE);
+    FillRect(hdc, &r, under);
+    DeleteObject(under);
+    BOOL hot = GetPropW(di->hwndItem, L"cchover") != NULL;
+    int box = S(16);
+    RECT b;
+    b.left = r.left;
+    b.top = r.top + (r.bottom - r.top - box) / 2;
+    b.right = b.left + box;
+    b.bottom = b.top + box;
+    fill_round(hdc, b, S(4), COL_WELL);
+    stroke_round(hdc, b, S(4), g_watch ? COL_SKY : COL_HAIRLINE_2, 1);
+    if (g_watch) {
+        HPEN pen = CreatePen(PS_SOLID, S(2), COL_SKY);
+        HPEN oldp = (HPEN)SelectObject(hdc, pen);
+        MoveToEx(hdc, b.left + S(4), b.top + S(8), NULL);
+        LineTo(hdc, b.left + S(7), b.top + S(11));
+        LineTo(hdc, b.left + S(12), b.top + S(5));
+        SelectObject(hdc, oldp);
+        DeleteObject(pen);
+    }
+    RECT t = { b.right + S(10), r.top, r.right, r.bottom };
+    draw_text(hdc, L"自动注入子进程", t, g_fontUI, hot ? COL_INK : COL_INK_2,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void paint_log_item(DRAWITEMSTRUCT *di) {
+    HDC hdc = di->hDC;
+    RECT r = di->rcItem;
+    HBRUSH br = CreateSolidBrush(COL_SURFACE);
+    FillRect(hdc, &r, br);
+    DeleteObject(br);
+    wchar_t buf[2048];
+    if (SendMessageW(di->hwndItem, LB_GETTEXT, di->itemID, (LPARAM)buf) != LB_ERR) {
+        int level = (int)di->itemData;
+        COLORREF col = level == LOG_OK ? COL_MINT : level == LOG_WARN ? COL_AMBER
+                     : level == LOG_ERR ? COL_ROSE : COL_INK_2;
+        RECT t = r;
+        t.left += S(12);
+        draw_text(hdc, buf, t, g_fontMono, col, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
+}
+
+/* hover tracking for owner-drawn controls */
+static LRESULT CALLBACK hover_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp,
+                                   UINT_PTR id, DWORD_PTR ref) {
+    (void)id; (void)ref;
+    switch (msg) {
+    case WM_MOUSEMOVE:
+        if (!GetPropW(h, L"cchover")) {
+            SetPropW(h, L"cchover", (HANDLE)1);
+            TRACKMOUSEEVENT tme;
+            tme.cbSize = sizeof(tme);
+            tme.dwFlags = TME_LEAVE;
+            tme.hwndTrack = h;
+            tme.dwHoverTime = 0;
+            TrackMouseEvent(&tme);
+            InvalidateRect(h, NULL, FALSE);
+        }
+        break;
+    case WM_MOUSELEAVE:
+        RemovePropW(h, L"cchover");
+        InvalidateRect(h, NULL, FALSE);
+        break;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+        InvalidateRect(h, NULL, FALSE);
+        break;
+    case WM_NCDESTROY:
+        RemovePropW(h, L"cchover");
+        break;
+    }
+    return DefSubclassProc(h, msg, wp, lp);
+}
+
+static HWND make_edit(HWND parent, int id, const wchar_t *text, DWORD extra) {
+    HWND h = CreateWindowExW(0, L"Edit", text, extra | WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                             0, 0, 100, 24, parent, (HMENU)(INT_PTR)id,
+                             (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE), NULL);
+    if (h) {
+        SendMessageW(h, WM_SETFONT, (WPARAM)g_fontUI, TRUE);
+        SendMessageW(h, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(S(12), S(12)));
+    }
+    return h;
+}
+
+static HWND make_button(HWND parent, int id, const wchar_t *label, int kind, Btn *slot) {
+    HWND h = CreateWindowExW(0, L"Button", label,
+                             BS_OWNERDRAW | WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                             0, 0, 100, 24, parent, (HMENU)(INT_PTR)id,
+                             (HINSTANCE)GetWindowLongPtrW(parent, GWLP_HINSTANCE), NULL);
+    if (h) {
+        SendMessageW(h, WM_SETFONT, (WPARAM)g_fontUI, TRUE);
+        SetWindowSubclass(h, hover_proc, 1, 0);
+    }
+    if (slot) { slot->hwnd = h; slot->label = label; slot->kind = kind; }
+    return h;
+}
+
+static void build_fonts(void) {
+    if (g_fontTitle) {
+        DeleteObject(g_fontTitle); DeleteObject(g_fontSection); DeleteObject(g_fontUI);
+        DeleteObject(g_fontMeta); DeleteObject(g_fontMono); DeleteObject(g_fontBtn);
+    }
+    g_fontTitle = CreateFontW(-S(22), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
+                              OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                              DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable Display");
+    g_fontSection = CreateFontW(-S(13), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
+                                OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable Text");
+    g_fontUI = CreateFontW(-S(13), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                           OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                           DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable Text");
+    g_fontMeta = CreateFontW(-S(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                             OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                             DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable Text");
+    g_fontMono = CreateFontW(-S(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                             OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                             DEFAULT_PITCH | FF_DONTCARE, L"Cascadia Mono");
+    g_fontBtn = CreateFontW(-S(14), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
+                            OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                            DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable Text");
+}
+
+static void update_dpi(HWND hwnd) {
+    typedef UINT (WINAPI *FN_GetDpi)(HWND);
+    typedef UINT (WINAPI *FN_GetDpiSys)(void);
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    FN_GetDpi fn = user32 ? (FN_GetDpi)(void *)GetProcAddress(user32, "GetDpiForWindow") : NULL;
+    FN_GetDpiSys fns = user32 ? (FN_GetDpiSys)(void *)GetProcAddress(user32, "GetDpiForSystem") : NULL;
+    UINT dpi = 96;
+    if (fn && hwnd) dpi = fn(hwnd);
+    else if (fns) dpi = fns();
+    if (!dpi) dpi = 96;
+    g_scale = (float)dpi / 96.0f;
 }
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_CREATE: {
         g_hwnd = hwnd;
-        HINSTANCE inst = (HINSTANCE)GetWindowLongPtrW(hwnd, GWLP_HINSTANCE);
-        /* 左侧三个字段标签由 WM_PAINT 直接绘制 */
-        g_hTarget = add_ctrl(hwnd, L"Edit", L"", WS_BORDER | ES_AUTOHSCROLL, ID_EDIT_TARGET, g_fontUI);
-        add_ctrl(hwnd, L"Button", L"浏览…", BS_PUSHBUTTON, ID_BTN_BROWSE_T, g_fontUI);
-        g_hHint = add_ctrl(hwnd, L"Static", L"", 0, ID_LBL_HINT, g_fontSmall);
+        update_dpi(hwnd);
+        build_fonts();
 
-        g_hArgs = add_ctrl(hwnd, L"Edit", L"", WS_BORDER | ES_AUTOHSCROLL, ID_EDIT_ARGS, g_fontUI);
+        g_hTarget = make_edit(hwnd, ID_EDIT_TARGET, L"", 0);
+        g_hArgs = make_edit(hwnd, ID_EDIT_ARGS, L"", 0);
+        g_hDll = make_edit(hwnd, ID_EDIT_DLL, L"chromatic.dll", 0);
+        g_hPoll = make_edit(hwnd, ID_EDIT_POLL, L"15", ES_NUMBER);
+        g_hPid = make_edit(hwnd, ID_EDIT_PID, L"", ES_NUMBER);
 
-        g_hDll = add_ctrl(hwnd, L"Edit", L"chromatic.dll", WS_BORDER | ES_AUTOHSCROLL, ID_EDIT_DLL, g_fontUI);
-        add_ctrl(hwnd, L"Button", L"浏览…", BS_PUSHBUTTON, ID_BTN_BROWSE_D, g_fontUI);
-
-        g_hWatch = add_ctrl(hwnd, L"Button", L"自动注入子进程", BS_AUTOCHECKBOX | BS_LEFT, ID_CHK_WATCH, g_fontUI);
-        SendMessageW(g_hWatch, BM_SETCHECK, BST_CHECKED, 0);
-        HWND hPollLbl = CreateWindowExW(0, L"Static", L"轮询间隔(ms)", WS_CHILD | WS_VISIBLE,
-                        0, 0, 86, 20, hwnd, (HMENU)(INT_PTR)ID_LBL_POLL, inst, NULL);
-        SendMessageW(hPollLbl, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
-        g_hPoll = add_ctrl(hwnd, L"Edit", L"15", WS_BORDER | ES_NUMBER, ID_EDIT_POLL, g_fontUI);
-        add_ctrl(hwnd, L"Button", L"打开脚本目录", BS_PUSHBUTTON, ID_BTN_SCRIPTS, g_fontUI);
-        add_ctrl(hwnd, L"Button", L"保存配置", BS_PUSHBUTTON, ID_BTN_SAVE, g_fontUI);
-
-        g_hBtnStart = add_ctrl(hwnd, L"Button", L"启动并注入", BS_OWNERDRAW, ID_BTN_START, g_fontBtn);
-        HWND hPidLbl = CreateWindowExW(0, L"Static", L"PID", WS_CHILD | WS_VISIBLE,
-                        0, 0, 42, 20, hwnd, (HMENU)(INT_PTR)ID_LBL_PID, inst, NULL);
-        SendMessageW(hPidLbl, WM_SETFONT, (WPARAM)g_fontUI, TRUE);
-        g_hPid = add_ctrl(hwnd, L"Edit", L"", WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL, ID_EDIT_PID, g_fontUI);
-        g_hBtnAttach = add_ctrl(hwnd, L"Button", L"附加到进程", BS_PUSHBUTTON, ID_BTN_ATTACH, g_fontUI);
-        g_hBtnStop = add_ctrl(hwnd, L"Button", L"停止监视", BS_PUSHBUTTON, ID_BTN_STOP, g_fontUI);
+        make_button(hwnd, ID_BTN_BROWSE_T, L"浏览", BK_GHOST, &g_btnBrowseT);
+        make_button(hwnd, ID_BTN_BROWSE_D, L"浏览", BK_GHOST, &g_btnBrowseD);
+        make_button(hwnd, ID_BTN_SCRIPTS, L"打开脚本目录", BK_GHOST, &g_btnScripts);
+        make_button(hwnd, ID_BTN_SAVE, L"保存配置", BK_GHOST, &g_btnSave);
+        g_hBtnStart = make_button(hwnd, ID_BTN_START, L"启动并注入", BK_PRIMARY, &g_btnStart);
+        g_hBtnAttach = make_button(hwnd, ID_BTN_ATTACH, L"附加到进程", BK_GHOST, &g_btnAttach);
+        g_hBtnStop = make_button(hwnd, ID_BTN_STOP, L"停止监视", BK_GHOST, &g_btnStop);
+        make_button(hwnd, ID_BTN_CLEAR, L"清空", BK_QUIET, &g_btnClear);
         EnableWindow(g_hBtnStop, FALSE);
 
-        HWND hLogLbl = CreateWindowExW(0, L"Static", L"运行日志", WS_CHILD | WS_VISIBLE,
-                        0, 0, 200, 20, hwnd, (HMENU)(INT_PTR)ID_LBL_LOG, inst, NULL);
-        SendMessageW(hLogLbl, WM_SETFONT, (WPARAM)g_fontUI, TRUE);
-        add_ctrl(hwnd, L"Button", L"清空日志", BS_PUSHBUTTON, ID_BTN_CLEAR, g_fontSmall);
-        g_hLog = add_ctrl(hwnd, L"ListBox", L"",
-                          WS_BORDER | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS |
-                          LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP,
-                          ID_LOG, g_fontSmall);
-        SendMessageW(g_hLog, LB_SETITEMHEIGHT, 0, 22);
+        g_hWatch = CreateWindowExW(0, L"Button", L"",
+                                   BS_OWNERDRAW | WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                                   0, 0, 100, 24, hwnd, (HMENU)(INT_PTR)ID_CHK_WATCH,
+                                   (HINSTANCE)GetWindowLongPtrW(hwnd, GWLP_HINSTANCE), NULL);
+        if (g_hWatch) {
+            SendMessageW(g_hWatch, WM_SETFONT, (WPARAM)g_fontUI, TRUE);
+            SetWindowSubclass(g_hWatch, hover_proc, 1, 0);
+        }
+
+        g_hLog = CreateWindowExW(0, L"ListBox", L"",
+                                 WS_CHILD | WS_VISIBLE | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS |
+                                 LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP,
+                                 0, 0, 100, 100, hwnd, (HMENU)(INT_PTR)ID_LOG,
+                                 (HINSTANCE)GetWindowLongPtrW(hwnd, GWLP_HINSTANCE), NULL);
+        if (g_hLog) {
+            SetWindowTheme(g_hLog, L"DarkMode_Explorer", NULL);
+            SendMessageW(g_hLog, WM_SETFONT, (WPARAM)g_fontMono, TRUE);
+            SendMessageW(g_hLog, LB_SETITEMHEIGHT, 0, S(22));
+        }
 
         RECT rc;
         GetClientRect(hwnd, &rc);
-        layout_controls(rc.right, rc.bottom);
+        layout(rc.right, rc.bottom);
         load_config();
         refresh_target_hint();
-        append_log(LOG_INFO, L"chromatic 启动器已就绪。选择目标程序后点击「启动并注入」即可。");
-        append_log(LOG_INFO, L"提示：脚本放在 %USERPROFILE%\\.chromatic\\<目标exe名>\\scripts 目录，自动热加载。");
+        append_log(LOG_INFO, L"启动器已就绪。选择目标程序后点击「启动并注入」。");
+        append_log(LOG_INFO, L"脚本放在 %USERPROFILE%\\.chromatic\\<目标exe名>\\scripts 目录，自动热加载。");
         return 0;
     }
     case WM_SIZE:
-        layout_controls(LOWORD(lParam), HIWORD(lParam));
+        layout(LOWORD(lParam), HIWORD(lParam));
+        InvalidateRect(hwnd, NULL, FALSE);
         return 0;
+    case WM_GETMINMAXINFO: {
+        MINMAXINFO *mmi = (MINMAXINFO *)lParam;
+        mmi->ptMinTrackSize.x = S(980);
+        mmi->ptMinTrackSize.y = S(860);
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        RECT *r = (RECT *)lParam;
+        SetWindowPos(hwnd, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        update_dpi(hwnd);
+        build_fonts();
+        if (g_hLog) SendMessageW(g_hLog, LB_SETITEMHEIGHT, 0, S(22));
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        layout(rc.right, rc.bottom);
+        InvalidateRect(hwnd, NULL, FALSE);
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(hwnd, &ps);
-        RECT rc, r;
-        GetClientRect(hwnd, &rc);
-        FillRect(hdc, &rc, g_brushBg);
-        r.left = 0; r.top = 0; r.right = rc.right; r.bottom = 78;
-        FillRect(hdc, &r, g_brushHeader);
-        r.top = 76; r.bottom = 78;
-        FillRect(hdc, &r, g_brushAccent);
-
-        SetBkMode(hdc, TRANSPARENT);
-        SelectObject(hdc, g_fontTitle);
-        SetTextColor(hdc, COL_TEXT);
-        r.left = 24; r.top = 12; r.right = rc.right - 180; r.bottom = 44;
-        DrawTextW(hdc, L"chromatic 启动器", -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        SelectObject(hdc, g_fontSmall);
-        SetTextColor(hdc, COL_MUTED);
-        r.top = 44; r.bottom = 72;
-        DrawTextW(hdc, L"通用 Chromium / V8 注入内核 · 中文图形界面", -1, &r,
-                  DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-
-        const wchar_t *badge = g_status == 1 ? L"●  监视中" : g_status == 2 ? L"●  已停止" : L"●  就绪";
-        COLORREF badge_col = g_status == 1 ? COL_OK : g_status == 2 ? COL_WARN : COL_INFO;
-        r.left = rc.right - 150; r.right = rc.right - 24; r.top = 24; r.bottom = 54;
-        HBRUSH br = CreateSolidBrush(COL_SURFACE);
-        HBRUSH oldb = (HBRUSH)SelectObject(hdc, br);
-        RoundRect(hdc, r.left, r.top, r.right, r.bottom, 12, 12);
-        SelectObject(hdc, oldb);
-        DeleteObject(br);
-        SetTextColor(hdc, badge_col);
-        DrawTextW(hdc, badge, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
-        /* Section labels (dark background) */
-        SetTextColor(hdc, COL_MUTED);
-        SelectObject(hdc, g_fontUI);
-        r.left = 24; r.right = 108; r.top = 96; r.bottom = 126;
-        DrawTextW(hdc, L"目标程序", -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        r.top = 162; r.bottom = 192;
-        DrawTextW(hdc, L"启动参数", -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        r.top = 206; r.bottom = 236;
-        DrawTextW(hdc, L"注入模块", -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-
-        /* Status strip */
-        r.left = 0; r.right = rc.right; r.top = rc.bottom - 30; r.bottom = rc.bottom;
-        FillRect(hdc, &r, g_brushHeader);
-        SetTextColor(hdc, COL_MUTED);
-        SelectObject(hdc, g_fontSmall);
-        r.left = 24; r.right = rc.right - 24;
-        DrawTextW(hdc, L"MSVC x64 · 静态运行库 · 支持 QQNT / Chrome / Edge 等 Chromium 内核程序",
-                  -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        paint_frame(hdc);
         EndPaint(hwnd, &ps);
         return 0;
     }
-    case WM_CTLCOLORSTATIC: {
+    case WM_CTLCOLOREDIT: {
         HDC hdc = (HDC)wParam;
-        HWND child = (HWND)lParam;
-        SetBkMode(hdc, TRANSPARENT);
-        if (child == g_hHint) {
-            SetTextColor(hdc, g_hint_state == 1 ? COL_OK : g_hint_state == 2 ? COL_ERR : COL_MUTED);
-        } else {
-            SetTextColor(hdc, COL_TEXT);
-        }
-        return (LRESULT)g_brushBg;
+        SetBkColor(hdc, COL_WELL);
+        SetTextColor(hdc, COL_INK);
+        return (LRESULT)g_brushWell;
     }
-    case WM_CTLCOLOREDIT:
     case WM_CTLCOLORLISTBOX: {
         HDC hdc = (HDC)wParam;
         SetBkColor(hdc, COL_SURFACE);
-        SetTextColor(hdc, COL_TEXT);
+        SetTextColor(hdc, COL_INK);
         return (LRESULT)g_brushSurface;
+    }
+    case WM_CTLCOLORBTN: {
+        HDC hdc = (HDC)wParam;
+        SetBkColor(hdc, COL_SURFACE);
+        SetTextColor(hdc, COL_INK);
+        return (LRESULT)g_brushSurface;
+    }
+    case WM_CTLCOLORSTATIC: {
+        HDC hdc = (HDC)wParam;
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, COL_INK_2);
+        return (LRESULT)g_brushGround;
     }
     case WM_DRAWITEM: {
         DRAWITEMSTRUCT *di = (DRAWITEMSTRUCT *)lParam;
-        if (di->CtlID == ID_BTN_START) {
-            HDC hdc = di->hDC;
-            RECT r = di->rcItem;
-            BOOL dis = (di->itemState & ODS_DISABLED) != 0;
-            HBRUSH br = CreateSolidBrush(dis ? RGB(45, 54, 60) : COL_ACCENT);
-            HBRUSH oldb = (HBRUSH)SelectObject(hdc, br);
-            RoundRect(hdc, r.left, r.top, r.right, r.bottom, 14, 14);
-            SelectObject(hdc, oldb);
-            DeleteObject(br);
-            SetBkMode(hdc, TRANSPARENT);
-            SetTextColor(hdc, dis ? COL_MUTED : RGB(8, 20, 22));
-            HFONT old = (HFONT)SelectObject(hdc, g_fontBtn);
-            DrawTextW(hdc, L"启动并注入", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            SelectObject(hdc, old);
-            return TRUE;
-        }
-        if (di->CtlID == ID_LOG) {
-            HDC hdc = di->hDC;
-            RECT r = di->rcItem;
-            COLORREF bg = (di->itemState & ODS_SELECTED) ? RGB(38, 50, 60) : COL_SURFACE;
-            HBRUSH br = CreateSolidBrush(bg);
-            FillRect(hdc, &r, br);
-            DeleteObject(br);
-            wchar_t buf[2048];
-            if (SendMessageW(di->hwndItem, LB_GETTEXT, di->itemID, (LPARAM)buf) != LB_ERR) {
-                int level = (int)di->itemData;
-                COLORREF col = level == LOG_OK ? COL_OK : level == LOG_WARN ? COL_WARN
-                             : level == LOG_ERR ? COL_ERR : COL_INFO;
-                SetBkMode(hdc, TRANSPARENT);
-                SetTextColor(hdc, col);
-                HFONT old = (HFONT)SelectObject(hdc, g_fontSmall);
-                r.left += 8;
-                DrawTextW(hdc, buf, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                SelectObject(hdc, old);
-            }
-            return TRUE;
+        switch (di->CtlID) {
+        case ID_BTN_BROWSE_T: paint_button(di, &g_btnBrowseT); return TRUE;
+        case ID_BTN_BROWSE_D: paint_button(di, &g_btnBrowseD); return TRUE;
+        case ID_BTN_SCRIPTS: paint_button(di, &g_btnScripts); return TRUE;
+        case ID_BTN_SAVE:    paint_button(di, &g_btnSave);    return TRUE;
+        case ID_BTN_START:   paint_button(di, &g_btnStart);   return TRUE;
+        case ID_BTN_ATTACH:  paint_button(di, &g_btnAttach);  return TRUE;
+        case ID_BTN_STOP:    paint_button(di, &g_btnStop);    return TRUE;
+        case ID_BTN_CLEAR:   paint_button(di, &g_btnClear);   return TRUE;
+        case ID_CHK_WATCH:   paint_checkbox(di);              return TRUE;
+        case ID_LOG:         paint_log_item(di);              return TRUE;
         }
         return FALSE;
     }
@@ -623,7 +916,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         int id = LOWORD(wParam);
         int code = HIWORD(wParam);
         if (code == EN_CHANGE && id == ID_EDIT_TARGET) { refresh_target_hint(); return 0; }
+        if (code == EN_SETFOCUS || code == EN_KILLFOCUS) {
+            g_focus_id = (code == EN_SETFOCUS) ? id : 0;
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+        }
         switch (id) {
+        case ID_CHK_WATCH:
+            g_watch = !g_watch;
+            InvalidateRect(g_hWatch, NULL, FALSE);
+            return 0;
         case ID_BTN_BROWSE_T: {
             wchar_t cur[4096]; GetWindowTextW(g_hTarget, cur, 4096);
             wchar_t *p = pick_file(hwnd, L"选择目标程序（.exe）", cur);
@@ -652,7 +954,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (!cfg) return 0;
             read_config(cfg);
             if (!cfg->target[0]) {
-                MessageBoxW(hwnd, L"还没有选择目标程序。\n\n请点击「浏览…」选择 QQNT / Chrome / Edge 等程序，再点「启动并注入」。",
+                MessageBoxW(hwnd, L"还没有选择目标程序。\n\n请点击「浏览」选择网易云音乐的 cloudmusic.exe，再点「启动并注入」。",
                             L"请先选择目标程序", MB_OK | MB_ICONINFORMATION);
                 free(cfg);
                 SetFocus(g_hTarget);
@@ -660,7 +962,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             }
             if (!loader_file_exists(cfg->target)) {
                 wchar_t buf[4300];
-                swprintf(buf, 4300, L"找不到目标程序：\n%s\n\n请点击「浏览…」重新选择。", cfg->target);
+                swprintf(buf, 4300, L"找不到目标程序：\n%s\n\n请点击「浏览」重新选择。", cfg->target);
                 MessageBoxW(hwnd, buf, L"路径无效", MB_OK | MB_ICONERROR);
                 append_log(LOG_ERR, L"找不到目标程序，请检查路径");
                 free(cfg);
@@ -713,7 +1015,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_APP_STATE: {
         set_running_ui(FALSE);
         append_log(wParam ? LOG_OK : LOG_WARN,
-                   wParam ? L"任务完成。" : L"任务未成功完成，请查看上方红色错误提示。");
+                   wParam ? L"任务完成。" : L"任务未成功完成，请查看上方错误提示。");
         return 0;
     }
     case WM_CLOSE: {
@@ -737,7 +1039,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nCmdS
     setlocale(LC_ALL, ".UTF8");
     loader_set_log(gui_log, NULL);
 
-    /* DPI awareness */
+    INITCOMMONCONTROLSEX icc;
+    icc.dwSize = sizeof(icc);
+    icc.dwICC = ICC_STANDARD_CLASSES;
+    InitCommonControlsEx(&icc);
+
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
     typedef BOOL (WINAPI *FN_SetDpiCtx)(DPI_AWARENESS_CONTEXT);
     FN_SetDpiCtx set_dpi = user32 ? (FN_SetDpiCtx)(void *)GetProcAddress(user32, "SetProcessDpiAwarenessContext") : NULL;
@@ -745,22 +1051,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nCmdS
     else SetProcessDPIAware();
 
     g_hStopEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-    g_brushBg = CreateSolidBrush(COL_BG);
-    g_brushHeader = CreateSolidBrush(COL_HEADER);
-    g_brushAccent = CreateSolidBrush(COL_ACCENT);
+    g_brushGround = CreateSolidBrush(COL_GROUND);
+    g_brushWell = CreateSolidBrush(COL_WELL);
     g_brushSurface = CreateSolidBrush(COL_SURFACE);
-    g_fontUI = CreateFontW(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                           OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                           DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei UI");
-    g_fontSmall = CreateFontW(-11, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                              OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                              DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei UI");
-    g_fontTitle = CreateFontW(-22, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
-                              OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                              DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei UI");
-    g_fontBtn = CreateFontW(-14, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET,
-                            OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                            DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei UI");
 
     WNDCLASSW wc;
     memset(&wc, 0, sizeof(wc));
@@ -768,22 +1061,37 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nCmdS
     wc.hInstance = hInst;
     wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
-    wc.hbrBackground = g_brushBg;
+    wc.hbrBackground = g_brushGround;
     wc.lpszClassName = L"ChromaticLauncherGUI";
     if (!RegisterClassW(&wc)) return 1;
 
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
-    int ww = 900, wh = 640;
+    update_dpi(NULL);
+    int ww = S(1040), wh = S(900);
     int x = (sw - ww) / 2, y = (sh - wh) / 2;
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Chromatic Cloud 启动器",
                                 WS_OVERLAPPEDWINDOW, x, y, ww, wh,
                                 NULL, NULL, hInst, NULL);
     if (!hwnd) return 1;
+
+    /* dark title bar (Win10 2004+ uses attribute 20, earlier builds 19) */
+    HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+    if (dwm) {
+        typedef HRESULT (WINAPI *FN_DwmSet)(HWND, DWORD, LPCVOID, DWORD);
+        FN_DwmSet set = (FN_DwmSet)(void *)GetProcAddress(dwm, "DwmSetWindowAttribute");
+        if (set) {
+            BOOL on = TRUE;
+            set(hwnd, 20, &on, sizeof(on));
+            set(hwnd, 19, &on, sizeof(on));
+        }
+    }
+
     ShowWindow(hwnd, nCmdShow);
     UpdateWindow(hwnd);
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0)) {
+        if (IsDialogMessageW(hwnd, &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

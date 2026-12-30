@@ -288,15 +288,44 @@ function sliderRow(label, min, max, step, value, format, onChange) {
   return row
 }
 
+function checkRow(label, checked, onChange) {
+  const row = el("label", { class: "cc-skin-row" })
+  const cb = document.createElement("input")
+  cb.type = "checkbox"
+  cb.checked = !!checked
+  cb.onchange = () => onChange(cb.checked)
+  row.appendChild(cb)
+  row.appendChild(el("span", {}, label))
+  return row
+}
+
+function group(title) {
+  return el("div", { class: "cc-skin-group" }, title)
+}
+
 function buildSettings(container) {
   const box = el("div", { class: "cc-skin-box" })
 
   const pathRow = el("div", { class: "cc-skin-path" })
   const refreshPath = () => {
-    pathRow.textContent = cfg.path ? ("当前背景：" + cfg.path) : "当前背景：无（使用客户端默认主题）"
+    pathRow.textContent = cfg.path ? cfg.path : "未选择背景（使用客户端默认主题）"
   }
   refreshPath()
   box.appendChild(pathRow)
+
+  const actions = el("div", { class: "cc-actions" })
+  const imgBtn = el("button", { class: "cc-btn" }, "选择图片")
+  imgBtn.onclick = () => chooseFile("image").then(refreshPath)
+  const vidBtn = el("button", { class: "cc-btn" }, "选择视频")
+  vidBtn.onclick = () => chooseFile("video").then(refreshPath)
+  const clearBtn = el("button", { class: "cc-btn cc-quiet" }, "恢复默认")
+  clearBtn.onclick = () => {
+    setConfig({ path: "", enabled: true }).then(refreshPath)
+  }
+  actions.appendChild(imgBtn)
+  actions.appendChild(vidBtn)
+  actions.appendChild(clearBtn)
+  box.appendChild(actions)
 
   const status = el("div", { class: "cc-skin-note" })
   const off = onStatus((text, isError) => {
@@ -308,29 +337,8 @@ function buildSettings(container) {
   if (prev) prev()
   container.__ccSkinOff = off
 
-  const actions = el("div", { class: "cc-actions" })
-  const imgBtn = el("button", { class: "cc-btn" }, "选择图片…")
-  imgBtn.onclick = () => chooseFile("image").then(refreshPath)
-  const vidBtn = el("button", { class: "cc-btn" }, "选择视频…")
-  vidBtn.onclick = () => chooseFile("video").then(refreshPath)
-  const clearBtn = el("button", { class: "cc-btn cc-danger" }, "恢复默认")
-  clearBtn.onclick = () => {
-    setConfig({ path: "", enabled: true }).then(refreshPath)
-  }
-  actions.appendChild(imgBtn)
-  actions.appendChild(vidBtn)
-  actions.appendChild(clearBtn)
-  box.appendChild(actions)
-
-  const enableRow = el("label", { class: "cc-skin-row" })
-  const enableCb = document.createElement("input")
-  enableCb.type = "checkbox"
-  enableCb.checked = !!cfg.enabled
-  enableCb.onchange = () => setConfig({ enabled: enableCb.checked })
-  enableRow.appendChild(enableCb)
-  enableRow.appendChild(document.createTextNode(" 启用自定义背景"))
-  box.appendChild(enableRow)
-
+  box.appendChild(group("背景"))
+  box.appendChild(checkRow("启用自定义背景", !!cfg.enabled, v => setConfig({ enabled: v })))
   box.appendChild(sliderRow("模糊", 0, 30, 1, cfg.blur, v => v + "px",
     v => setConfig({ blur: v })))
   box.appendChild(sliderRow("暗化", 0, 0.9, 0.05, cfg.shade,
@@ -339,7 +347,7 @@ function buildSettings(container) {
     v => Math.round(v * 100) + "%", v => setConfig({ opacity: v })))
 
   const fitRow = el("div", { class: "cc-skin-row" })
-  fitRow.appendChild(el("span", {}, "填充"))
+  fitRow.appendChild(el("span", {}, "填充方式"))
   const fit = document.createElement("select")
   for (const [val, label] of [["cover", "铺满裁切"], ["contain", "完整适应"]]) {
     const opt = document.createElement("option")
@@ -351,33 +359,30 @@ function buildSettings(container) {
   fit.onchange = () => setConfig({ fit: fit.value })
   fitRow.appendChild(fit)
   box.appendChild(fitRow)
+  box.appendChild(checkRow("视频静音循环播放", cfg.muted !== false, v => setConfig({ muted: v })))
 
-  const muteRow = el("label", { class: "cc-skin-row" })
-  const muteCb = document.createElement("input")
-  muteCb.type = "checkbox"
-  muteCb.checked = cfg.muted !== false
-  muteCb.onchange = () => setConfig({ muted: muteCb.checked })
-  muteRow.appendChild(muteCb)
-  muteRow.appendChild(document.createTextNode(" 视频静音循环播放"))
-  box.appendChild(muteRow)
-
-  box.appendChild(sliderRow("播放栏模糊", 0, 48, 2, cfg.glassBlur == null ? 32 : cfg.glassBlur,
+  box.appendChild(group("播放栏"))
+  box.appendChild(sliderRow("模糊", 0, 48, 2, cfg.glassBlur == null ? 32 : cfg.glassBlur,
     v => v + "px", v => setConfig({ glassBlur: v })))
-  box.appendChild(sliderRow("播放栏底色", 0.05, 0.7, 0.05,
+  box.appendChild(sliderRow("底色", 0.05, 0.7, 0.05,
     cfg.glassAlpha == null ? 0.16 : cfg.glassAlpha,
     v => Math.round(v * 100) + "%", v => setConfig({ glassAlpha: v })))
-  box.appendChild(sliderRow("侧栏/搜索框不透明度", 0.1, 0.95, 0.05,
+
+  box.appendChild(group("侧栏与搜索框"))
+  box.appendChild(sliderRow("不透明度", 0.1, 0.95, 0.05,
     cfg.navAlpha == null ? 0.42 : cfg.navAlpha,
     v => Math.round(v * 100) + "%", v => setConfig({ navAlpha: v })))
-  box.appendChild(sliderRow("歌词页模糊", 0, 48, 2, cfg.lyricBlur == null ? 20 : cfg.lyricBlur,
+
+  box.appendChild(group("歌词页"))
+  box.appendChild(sliderRow("模糊", 0, 48, 2, cfg.lyricBlur == null ? 20 : cfg.lyricBlur,
     v => v + "px", v => setConfig({ lyricBlur: v })))
-  box.appendChild(sliderRow("歌词页底色", 0.05, 0.7, 0.05,
+  box.appendChild(sliderRow("底色", 0.05, 0.7, 0.05,
     cfg.lyricAlpha == null ? 0.22 : cfg.lyricAlpha,
     v => Math.round(v * 100) + "%", v => setConfig({ lyricAlpha: v })))
 
   box.appendChild(status)
   box.appendChild(el("div", { class: "cc-skin-note" },
-    "播放栏、歌词详情页、左侧导航栏与顶部搜索框均为亚克力毛玻璃；侧栏/搜索框底色越高文字越清晰。视频建议 WebM(VP9)，MP4 是否可解码取决于客户端内置编解码器；仅覆盖网页内容区，原生标题栏不变。不含 Wallpaper Engine 动态壁纸联动。"))
+    "视频建议使用 WebM(VP9)；MP4 能否解码取决于客户端内置编解码器。仅覆盖网页内容区，原生标题栏不变；不含 Wallpaper Engine 联动。"))
 
   container.appendChild(box)
 }

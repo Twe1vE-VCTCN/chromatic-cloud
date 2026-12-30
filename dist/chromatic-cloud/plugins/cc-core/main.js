@@ -1,4 +1,5 @@
-// Chromatic Cloud Core: badge + BetterNCM-style plugin manager panel.
+// Chromatic Cloud Core: logo plate + BetterNCM-style plugin panel.
+// Visual rules live in /DESIGN.md; this file only builds the DOM.
 function el(tag, attrs, text) {
   const node = document.createElement(tag)
   if (attrs) for (const k in attrs) node.setAttribute(k, attrs[k])
@@ -12,21 +13,39 @@ let body = null
 let currentTab = "plugins"
 let activeConfig = null
 
+// One lamp per row, assigned from the slug so a plugin always keeps its colour.
+const CC_LAMPS = ["sky", "mint", "lilac", "amber", "rose"]
+function lampFor(slug) {
+  let h = 0
+  const s = String(slug || "")
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0
+  return CC_LAMPS[h % CC_LAMPS.length]
+}
+
+function row(title, version, meta, desc) {
+  const r = el("div", { class: "cc-row" })
+  const head = el("div", { class: "cc-row-head" })
+  head.appendChild(el("span", { class: "cc-dot" }))
+  head.appendChild(el("span", { class: "cc-row-title" }, title))
+  if (version) head.appendChild(el("span", { class: "cc-row-ver" }, version))
+  r.appendChild(head)
+  if (meta) r.appendChild(el("div", { class: "cc-row-meta" }, meta))
+  if (desc) r.appendChild(el("div", { class: "cc-row-desc" }, desc))
+  return r
+}
+
 function renderPlugins() {
   body.textContent = ""
   const plugins = (window.betterncm && window.betterncm.plugins) || []
   if (!plugins.length) {
-    body.appendChild(el("div", { class: "cc-card-desc" }, "未发现插件，请在 plugins/ 目录放置 manifest.json"))
+    body.appendChild(el("div", { class: "cc-note" },
+      "未发现插件。请把带 manifest.json 的插件目录放到 plugins/ 下，重启客户端后刷新。"))
     return
   }
   for (const m of plugins) {
-    const card = el("div", { class: "cc-card" })
-    const title = el("div", { class: "cc-card-title" })
-    title.appendChild(el("span", {}, m.name))
-    title.appendChild(el("span", {}, "v" + (m.version || "0.0.0")))
-    card.appendChild(title)
-    card.appendChild(el("div", { class: "cc-card-meta" }, `by ${m.author || "unknown"} · ${m.type || "extension"} · ${m.slug}`))
-    if (m.description) card.appendChild(el("div", { class: "cc-card-desc" }, m.description))
+    const r = row(m.name, "v" + (m.version || "0.0.0"),
+      `${m.author || "unknown"} · ${m.type || "extension"}`, m.description)
+    r.style.setProperty("--cc-row-lamp", "var(--cc-" + lampFor(m.slug) + ")")
 
     const actions = el("div", { class: "cc-actions" })
     const configFn = window.__ccConfigFns && window.__ccConfigFns[m.slug]
@@ -35,7 +54,7 @@ function renderPlugins() {
       btn.onclick = () => showConfig(m, configFn)
       actions.appendChild(btn)
     }
-    const unloadBtn = el("button", { class: "cc-btn cc-danger" }, "本次会话停用")
+    const unloadBtn = el("button", { class: "cc-btn cc-quiet" }, "本次会话停用")
     unloadBtn.onclick = () => {
       const p = window.loadedPlugins && window.loadedPlugins[m.slug]
       if (p && p.unload) p.unload()
@@ -43,42 +62,44 @@ function renderPlugins() {
       unloadBtn.disabled = true
     }
     actions.appendChild(unloadBtn)
-    card.appendChild(actions)
-    body.appendChild(card)
+    r.appendChild(actions)
+    body.appendChild(r)
   }
 }
 
 function showConfig(manifest, configFn) {
   activeConfig = manifest.slug
   body.textContent = ""
-  const card = el("div", { class: "cc-card" })
-  card.appendChild(el("div", { class: "cc-card-title" }, manifest.name))
-  const back = el("button", { class: "cc-btn" }, "← 返回插件列表")
+  const head = el("div", { class: "cc-config-head" })
+  const back = el("button", { class: "cc-btn cc-quiet" }, "← 返回")
   back.onclick = () => renderSourcesOrPlugins()
-  card.appendChild(back)
+  head.appendChild(back)
+  head.appendChild(el("div", { class: "cc-config-name" }, manifest.name))
+  body.appendChild(head)
+
   const box = el("div", { class: "cc-config" })
   try {
     const node = configFn({ container: box })
     if (node && node.nodeType === 1) box.appendChild(node)
   } catch (e) {
-    box.appendChild(el("div", { class: "cc-card-desc" }, "设置界面加载失败：" + e))
+    box.appendChild(el("div", { class: "cc-note" }, "设置界面加载失败：" + e))
   }
-  card.appendChild(box)
-  body.appendChild(card)
+  body.appendChild(box)
+  body.scrollTop = 0
 }
 
 function renderSources() {
   body.textContent = ""
+  body.appendChild(el("div", { class: "cc-note" },
+    "兼容 BetterNCM 1.3.4 插件市场源。把下载的 .plugin 包放进 " +
+    "%USERPROFILE%\\.chromatic\\cloudmusic.exe\\packages\\，重启后自动解压加载。"))
   const sources = (window.betterncm && window.betterncm.sources) || []
-  const tip = el("div", { class: "cc-card-desc" },
-    "兼容 BetterNCM 1.3.4 插件市场源列表；可下载 .plugin 包放入 %USERPROFILE%\\.chromatic\\cloudmusic.exe\\packages\\ 自动解压加载。")
-  body.appendChild(tip)
   for (const s of sources) {
-    const card = el("div", { class: "cc-card" })
-    card.appendChild(el("div", { class: "cc-card-title" }, s.name))
+    const r = row(s.name, "", "", "")
+    r.style.setProperty("--cc-row-lamp", "var(--cc-lilac)")
     const a = el("a", { class: "cc-url", href: s.url, target: "_blank", rel: "noopener" }, s.url)
-    card.appendChild(a)
-    body.appendChild(card)
+    r.appendChild(a)
+    body.appendChild(r)
   }
 }
 
@@ -131,16 +152,18 @@ plugin.onLoad(function () {
 
   panel = el("div", { "data-cc-panel": "1" })
   const head = el("div", { class: "cc-head" })
-  const label = el("div", {}, "插件管理")
-  label.appendChild(el("small", {}, "Chromatic Cloud v" + window.betterncm.chromaticCloudVersion))
-  head.appendChild(label)
-  const close = el("button", { class: "cc-close" }, "×")
+  const headText = el("div", {})
+  headText.appendChild(el("div", { class: "cc-head-title" }, "Chromatic Cloud"))
+  headText.appendChild(el("div", { class: "cc-head-meta" },
+    "v" + window.betterncm.chromaticCloudVersion + " · 插件管理"))
+  head.appendChild(headText)
+  const close = el("button", { class: "cc-close", "aria-label": "关闭" }, "×")
   close.onclick = () => panel.classList.remove("cc-open")
   head.appendChild(close)
   panel.appendChild(head)
 
   const tabs = el("div", { class: "cc-tabs" })
-  for (const [key, text] of [["plugins", "已安装插件"], ["sources", "插件源 (1.3.4)"]]) {
+  for (const [key, text] of [["plugins", "已安装插件"], ["sources", "插件源"]]) {
     const t = el("button", { class: "cc-tab", "data-cc-tab": key }, text)
     t.onclick = () => { currentTab = key; renderSourcesOrPlugins() }
     tabs.appendChild(t)
@@ -152,7 +175,7 @@ plugin.onLoad(function () {
 
   const foot = el("div", { class: "cc-foot" })
   foot.appendChild(el("span", {}, "BetterNCM 兼容层 " + window.betterncm.version))
-  const reload = el("button", { class: "cc-btn" }, "重新加载页面")
+  const reload = el("button", { class: "cc-btn cc-quiet" }, "重新加载页面")
   reload.onclick = () => location.reload()
   foot.appendChild(reload)
   panel.appendChild(foot)

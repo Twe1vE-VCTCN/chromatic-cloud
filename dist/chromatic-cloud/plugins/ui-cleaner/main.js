@@ -77,14 +77,29 @@ plugin.onLoad(function () {
 
 plugin.onConfig(function () {
   const box = document.createElement("div")
+  box.className = "cc-skin-box"
+
+  const group = document.createElement("div")
+  group.className = "cc-skin-group"
+  group.textContent = "隐藏内容"
+  box.appendChild(group)
+
   const label = document.createElement("label")
+  label.className = "cc-skin-row"
   const cb = document.createElement("input")
   cb.type = "checkbox"
   cb.checked = enabled
   cb.onchange = () => setEnabled(cb.checked)
+  const text = document.createElement("span")
+  text.textContent = "客户端更新提示与推广横幅"
   label.appendChild(cb)
-  label.appendChild(document.createTextNode(" 隐藏客户端更新提示 / 推广横幅"))
+  label.appendChild(text)
   box.appendChild(label)
+
+  const note = document.createElement("div")
+  note.className = "cc-skin-note"
+  note.textContent = "只隐藏更新提示与推广浮层，不改动播放、歌词、付费或版权内容。"
+  box.appendChild(note)
   return box
 })
 

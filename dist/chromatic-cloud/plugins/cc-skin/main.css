@@ -183,55 +183,115 @@ body[data-cc-skin-on="1"] [class*="VinylPageBarWrapper_"] {
   backdrop-filter: none !important;
 }
 
-/* Settings UI (rendered inside cc-core plugin manager panel) */
+/* Settings UI (rendered inside the cc-core panel; tokens come from cc-core/main.css) */
 .cc-skin-box {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  font-size: 12px;
+  padding-bottom: 6px;
 }
+.cc-skin-group {
+  padding: 14px 0 4px;
+  border-top: 1px solid var(--cc-hairline, rgba(255, 255, 255, 0.09));
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cc-ink, #f3f5f8);
+}
+.cc-skin-group:first-child { border-top: none; padding-top: 4px; }
 .cc-skin-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  min-height: 40px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--cc-ink-2, rgba(243, 245, 248, 0.64));
 }
 .cc-skin-row > span:first-child {
-  min-width: 56px;
-  color: #cbd5e1;
+  flex: none;
+  width: 128px;
+  color: var(--cc-ink-2, rgba(243, 245, 248, 0.64));
 }
 .cc-skin-row input[type="range"] {
   flex: 1;
   min-width: 0;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+.cc-skin-row input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--cc-well, #151a21);
+  border: 1px solid var(--cc-hairline, rgba(255, 255, 255, 0.09));
+}
+.cc-skin-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -6px;
+  border: none;
+  border-radius: 50%;
+  background: var(--cc-pearl, #f3f5f8);
+}
+.cc-skin-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0 10px 0 0;
+  padding: 0;
+  border: 1px solid var(--cc-hairline-strong, rgba(255, 255, 255, 0.16));
+  border-radius: 4px;
+  background: var(--cc-well, #151a21);
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  flex: none;
+}
+.cc-skin-row input[type="checkbox"]:checked {
+  border-color: var(--cc-pearl, #f3f5f8);
+  background-color: var(--cc-pearl, #f3f5f8);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2.5 6.4l2.3 2.3 4.7-5' fill='none' stroke='%230a0c10' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-position: center;
+  background-repeat: no-repeat;
 }
 .cc-skin-val {
-  min-width: 38px;
+  flex: none;
+  width: 52px;
+  margin-left: 12px;
   text-align: right;
-  font: 11px/1.4 Consolas, monospace;
-  color: #6ee7b7;
+  font: 12px/1.4 var(--cc-mono, Consolas, monospace);
+  color: var(--cc-ink-3, rgba(243, 245, 248, 0.42));
 }
 .cc-skin-path {
-  font: 11px/1.4 Consolas, monospace;
-  color: #9ca3af;
+  padding: 2px 0 10px;
+  font: 12px/1.5 var(--cc-mono, Consolas, monospace);
+  color: var(--cc-ink-3, rgba(243, 245, 248, 0.42));
   word-break: break-all;
-  max-height: 48px;
+  max-height: 54px;
   overflow: auto;
 }
 .cc-skin-note {
-  font-size: 11px;
-  color: #9ca3af;
-  line-height: 1.45;
+  padding: 10px 0 2px;
+  font-size: 12px;
+  color: var(--cc-ink-3, rgba(243, 245, 248, 0.42));
+  line-height: 1.6;
 }
 .cc-skin-err {
-  font-size: 11px;
-  color: #fca5a5;
-  line-height: 1.45;
+  padding: 10px 0 2px;
+  font-size: 12px;
+  color: var(--cc-rose, #f5a9b8);
+  line-height: 1.6;
 }
 .cc-skin-box select {
   flex: 1;
-  padding: 3px 6px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.07);
-  color: #e8eaed;
-  font: 11px/1.5 'Microsoft YaHei', sans-serif;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--cc-hairline-strong, rgba(255, 255, 255, 0.16));
+  background: var(--cc-well, #151a21);
+  color: var(--cc-ink, #f3f5f8);
+  font: 13px/1 var(--cc-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif);
+  cursor: pointer;
 }

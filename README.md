@@ -66,6 +66,18 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 
 > 提示：处理 HTML 分片时请同时判断 `<body` 与 `</html>`，并用自定义属性去重，避免重复插入。`import { chrome, fs, infra } from "chromatic"` 中的 `fs` 提供 `data_dir()`、`read_text()`、`write_text()`、`list()`、`is_dir()`、`file_size()`、`create_dir()`、`remove()`、`extract_zip()` 等宿主侧文件能力。
 
+### 界面设计
+
+启动器窗口、插件管理面板与各插件设置界面共用同一套设计系统，完整 token 与规则见根目录 [DESIGN.md](DESIGN.md)。
+
+| 位置 | 做法 |
+| --- | --- |
+| 启动器（`launcher/chromatic_gui.c`） | Win32 GDI 自绘：近黑底、发丝线分组、唯一珍珠色主按钮、状态点（就绪 / 监视中 / 已停止）、Segoe UI Variable + Cascadia Mono；按钮与复选框全部 `BS_OWNERDRAW`，按 `GetDpiForWindow` 全量 DPI 缩放，深色标题栏，支持 Tab 键切换焦点 |
+| 插件管理面板（`cc-core`） | 420px 圆角毛玻璃面板、分段式标签、扁平行列表（每行一盏取自 logo 的状态灯，颜色按插件 slug 固定分配）、ghost / quiet / danger 三档按钮、自绘滑块与复选框、键盘焦点环 |
+| 插件设置界面（`cc-skin` / `theme-tweak` / `ui-cleaner`） | 复用 cc-core 的 `.cc-skin-*` 组件与同一套 token；`cc-skin` 按「背景 / 播放栏 / 侧栏与搜索框 / 歌词页」分组，`theme-tweak` 改为 6 个色板按钮 + 侧栏毛玻璃滑块 |
+
+约定：颜色只表示状态与身份，不做装饰；不使用卡片嵌套、蓝紫渐变与 emoji 图标。
+
 ### 插件系统（兼容 BetterNCM 1.3.4）
 
 参考 [BetterNCM v2 存档](https://github.com/std-microblock/chromatic/tree/v2) 与 [1.3.4 Release](https://github.com/std-microblock/chromatic/releases/tag/1.3.4)，本分支实现了 BetterNCM 风格的插件加载、生命周期与插件源列表：
@@ -101,7 +113,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
   - `cc-core`：圆形 Chromatic Cloud 图标（使用项目 logo 资源 `plugins/cc-core/logo.png`：从 `assets/icon.png` 裁出云朵主体、去白底并居中放大到圆内最大，经 `fs.mountFile` 挂载，按 `.cmd-icon-logo` 真实位置对齐并覆盖原生红色 logo），同时将 `#topArea .cmd-icon-title` 内的「网易云音乐」SVG 字标通过 CSS 伪元素替换为 `Chromatic Cloud` 文字；含插件管理面板（已安装插件、设置入口、本次会话停用、BetterNCM 1.3.4 插件源列表）；
   - `cc-skin`：自定义换肤，使用本地图片或视频作为主内容区背景，可调节模糊、暗化、不透明度、填充方式与视频静音循环；播放栏采用悬浮圆角亚克力毛玻璃（参考 mayflyTheme 的半透明磨砂质感，可调模糊度与底色通透度）；左侧导航栏、顶部搜索框、听歌识曲按钮与后退按钮同样采用磨砂玻璃，不透明度由 `navAlpha` 控制（默认 0.42，设置面板提供「侧栏/搜索框不透明度」滑块 10%–95% 实时调节），并关闭侧栏/搜索框图标自带的 `backdrop-filter` 以避免嵌套模糊出现浅色方块；播放详情页（黑胶/歌词页）同样透出壁纸，以 `#VINYL_COVER_ELEMENT_ID` 的磨砂暗角遮罩与歌词文字阴影保证可读性，并独立调节「歌词页模糊 / 歌词页底色」；设置保存在 `betterncm_config.json`，重启自动恢复（仅本地媒体，不含 Wallpaper Engine 动态壁纸联动）；
   - `ui-cleaner`：隐藏客户端更新提示与推广横幅，不改动付费/版权内容，可在设置中开关；
-  - `theme-tweak`：自定义圆形角标/面板强调色与侧栏毛玻璃强度，演示 `plugin.onConfig`；
+  - `theme-tweak`：自定义圆形角标/面板强调色与侧栏毛玻璃强度，设置面板提供 6 个色板（天青 / 薄荷 / 丁香 / 琥珀 / 玫瑰 / 珍珠）与「侧栏毛玻璃」滑块，演示 `plugin.onConfig`；
   - `hello-cloud.plugin`（`packages/`）：示例 `.plugin` 包，按 `Ctrl+Alt+C` 显示已加载插件数。
 - **插件市场源列表**：沿用 1.3.4「换源」后的官方源（腾讯云热更新 `sources.json`、GitHub Packed Plugins 两个地址、GitCode 镜像、BetterNCM API），可在面板「插件源 (1.3.4)」标签查看。
 
@@ -136,6 +148,8 @@ xmake b chromatic
 ## 实测效果
 
 `dist/chromatic-cloud/` 实跑日志显示：`Injected 6 plugins (8 assets) via HTTP loader` 在 hook 安装完成后触发，`Processed 1 manipulators` 正常执行，静态请求全部命中 `__cc_loader.js`、`__cc_host.json`、`__cc_runtime.js` 与 8 个插件资源；界面中圆形 Chromatic Cloud 图标（使用 `plugins/cc-core/logo.png` 云朵 logo，按 `.cmd-icon-logo` 的 28×28 原生 logo 位置对齐并隐藏原 logo，点击可打开插件管理面板）、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。`cc-skin` 下 `#page_pc_main_tab` 为 `blur(32px) saturate(1.8)` 的浅色磨砂底（`navAlpha` 默认 0.42），顶部搜索框、后退与听歌识曲按钮同配方一致；侧栏图标计算样式 `backdrop-filter: none`，无嵌套模糊白方块。页面内 `betterncm.fs` 的 `exists`、`mount_file`、`read_dir` 与 `/api/app/datapath` 均返回 200；`cc-skin` 图片背景 `<img data-cc-skin-media>` 解码显示（`naturalWidth=1280`），WebM 视频背景 `<video>` `readyState=4`、`videoWidth=640`、静音循环播放且 Range 请求返回 206；播放栏 `footer.Container_col456s` 计算样式为 `backdrop-filter: blur(32px) saturate(1.8)`、细边框与内高光、圆角 14px 悬浮玻璃条（高对比纹理壁纸下截图确认磨砂通透、按钮完整）；播放详情页（歌词页）`#VINYL_COVER_ELEMENT_ID` 由专辑主色渐变改为 `blur(20px) saturate(1.6)` 半透明暗角遮罩、`.page-footer` 同为 `blur(32px)` 亚克力条，实测黑胶/歌词页背景完整显示壁纸且歌词清晰可读。
+
+界面重做后的实拍验证：启动器窗口（150% DPI）截图确认近黑底、发丝线分组、珍珠主按钮、状态点与等宽日志字体均按 `DESIGN.md` 渲染，无白底控件与文字重叠；客户端内面板计算样式为 `rgba(8, 10, 13, 0.92)` + `backdrop-filter: blur(24px) saturate(1.4)`、圆角 18px、6 个插件行、按钮圆角 10px，行首状态灯按 slug 分配（如 `cc-core` 为丁香 `rgb(195, 184, 240)`），截图目视确认头部、分段标签、扁平行、页脚层次清晰。
 
 ## 来源与许可 / Attribution & License
 
