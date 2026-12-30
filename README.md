@@ -13,6 +13,15 @@
 
 ## 文档/使用方法
 
+### 下载安装
+
+到 [Releases](https://github.com/Twe1vE-VCTCN/chromatic-cloud/releases) 下载当前版本：
+
+| 发行形式 | 文件 | 说明 |
+| --- | --- | --- |
+| 安装版 | `ChromaticCloud-v0.3.0-Setup.exe` | 自动探测网易云音乐安装路径并写入 `config.ini`，安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
+| 便携版 | `ChromaticCloud-v0.3.0-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat` 即可；首次运行在启动器中点击「浏览…」选择 `cloudmusic.exe` 并保存 |
+
 ### 网易云音乐专用包（开箱即用）
 
 目录：`dist/chromatic-cloud/`
@@ -41,7 +50,7 @@
 %USERPROFILE%\.chromatic\cloudmusic.exe\
 ```
 
-> 若改用 `run-console.bat`，注意它的目标路径写死在批处理最后一行的 `--exe` 参数里，不读取 `config.ini`；安装路径不同时请直接修改该行。
+> 若改用 `run-console.bat`，它会读取 `config.ini` 的 `target=`（与 GUI 启动器共用配置），目标路径不同时可在 GUI 中重新选择并保存，或直接编辑 `config.ini`。
 
 自定义脚本示例（见 `scripts/example.js`）：
 
