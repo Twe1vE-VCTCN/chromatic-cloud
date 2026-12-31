@@ -1,6 +1,8 @@
 # BetterNCM 插件兼容性评估
 
 > 数据来源：BetterNCM 官方源列表中的 `Enlysure` 源（`https://ncm.enlysure.com/plugins.json`，99 个插件，截至 2026-12-31），其中 88 个 `.plugin` 成功下载并逐个解析（11 个因网络中断未下载，见文末）。评估基于 Chromatic Cloud 0.3.0 的插件宿主（`dist/chromatic-cloud/scripts/00_plugin_host.js` 中的 `RUNTIME_BOOTSTRAP`）。
+>
+> **全量实机测试结果见 [`plugin-test-report.md`](plugin-test-report.md)**（2027-01-01，88 个 `.plugin` 分批实机加载：63 通过、8 部分可用、14 失败、1 致命崩溃、2 纯原生不支持）。本文档保留静态分析部分。
 
 ## 方法与分级
 

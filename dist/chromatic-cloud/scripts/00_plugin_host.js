@@ -329,6 +329,31 @@ const RUNTIME_BOOTSTRAP = String.raw`
   };
 
   window.loadedPlugins = {};
+  // NetEase client version, parsed from the Chromium UA
+  // (NeteaseMusicDesktop/3.1.46.205697). Several plugins read it through
+  // betterncm.ncm to pick version specific selectors.
+  var ncmVersion = "3.1.46";
+  try {
+    var uaVer = /NeteaseMusicDesktop\/([0-9]+(?:\.[0-9]+)*)/i.exec(navigator.userAgent || "");
+    if (uaVer) ncmVersion = uaVer[1];
+  } catch (err) {}
+  var ncmApi = {
+    getNCMVersion: function () { return String(ncmVersion).split(".").slice(0, 3).join("."); },
+    getNCMFullVersion: function () { return ncmVersion; },
+    getNCMPackageVersion: function () { return ncmVersion; },
+    getNCMBuild: function () {
+      var parts = String(ncmVersion).split(".");
+      return parts.length > 3 ? parts.slice(3).join(".") : "";
+    },
+    openUrl: function (url) {
+      try { window.open(String(url || ""), "_blank"); } catch (err) {}
+    },
+    // BetterNCM locates NetEase's internal closures through native memory
+    // scanning, which Chromatic Cloud does not provide. Returning null lets
+    // callers such as gk4-screen-music-bridge fall back to DOM based logic.
+    findApiFunction: function () { return null; }
+  };
+
   window.betterncm = {
     version: bnmVersion,
     chromaticCloudVersion: ccVersion,
@@ -339,6 +364,7 @@ const RUNTIME_BOOTSTRAP = String.raw`
     app: appApi,
     fs: fsApi,
     utils: utilsApi,
+    ncm: ncmApi,
     pluginManager: {
       getPlugins: function () { return manifests.slice(); },
       getPluginBySlug: function (slug) {
@@ -396,7 +422,10 @@ const RUNTIME_BOOTSTRAP = String.raw`
 
     var p = window.loadedPlugins[slug];
     if (!p) {
-      p = {
+      // BetterNCM's plugin object (exposed as plugin / this.mainPlugin) is an
+      // EventTarget: LibFrontendPlay does this.mainPlugin.dispatchEvent(...)
+      // and other plugins listen on loadedPlugins.<Lib>.addEventListener.
+      p = Object.assign(typeof EventTarget === "function" ? new EventTarget() : {}, {
         manifest: m,
         name: m.name,
         slug: slug,
@@ -428,7 +457,7 @@ const RUNTIME_BOOTSTRAP = String.raw`
           var nodes = document.querySelectorAll('[data-chromatic-plugin="' + slug + '"]');
           for (var k = 0; k < nodes.length; k++) nodes[k].remove();
         }
-      };
+      });
       p.mainPlugin = p;
       window.loadedPlugins[slug] = p;
       window.loadedPlugins[m.name] = p;
@@ -486,7 +515,7 @@ const RUNTIME_BOOTSTRAP = String.raw`
         try {
           a.fn.call(p2, window.loadedPlugins);
         } catch (e) {
-          console.error("[Chromatic Cloud] onAllPluginsLoaded failed:", e);
+          console.error("[Chromatic Cloud] plugin.onAllPluginsLoaded failed:", a.slug, e);
         }
       }
       window.dispatchEvent(new CustomEvent("chromatic-cloud:plugins-ready", { detail: manifests }));
@@ -704,7 +733,8 @@ function load_plugins(data_dir) {
       if (!fs.is_dir(dir)) continue
       const manifest = read_json(join(dir, "manifest.json"))
       if (!manifest || !manifest.name) continue
-      if (manifest.hide === true || manifest["hide"] === true) continue
+      // NOTE: manifest.hide only hides a plugin from BetterNCM's plugin list
+      // (PluginMarket and MoreHooks ship with it). It must still be loaded.
 
       const slug = manifest.slug || slugify(manifest.name)
       if (disabled_set.has(slug) || disabled_set.has(manifest.name)) continue
