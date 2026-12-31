@@ -13,6 +13,60 @@ let body = null
 let currentTab = "plugins"
 let activeConfig = null
 
+// The badge floats above the stock logo in the sidebar. While the vinyl /
+// lyrics detail page is on screen that sidebar is gone and the detail page's
+// own back/dropdown button sits in the same corner, so the badge must get out
+// of the way instead of covering it.
+let vinylOn = false
+let vinylObserver = null
+let vinylTimer = null
+let vinylPending = false
+
+function checkVinyl() {
+  const vp = document.getElementById("vinyl-page-container")
+  let on = false
+  if (vp) {
+    const cs = getComputedStyle(vp)
+    on = cs.display !== "none" && cs.visibility !== "hidden"
+  }
+  if (on === vinylOn) return
+  vinylOn = on
+  if (badge) badge.classList.toggle("cc-hidden", on)
+  if (on && panel) panel.classList.remove("cc-open")
+  if (!on) positionBadge()
+}
+
+function scheduleVinylCheck() {
+  if (vinylPending) return
+  vinylPending = true
+  const run = () => { vinylPending = false; checkVinyl() }
+  if (window.requestAnimationFrame) window.requestAnimationFrame(run)
+  else setTimeout(run, 16)
+}
+
+function startVinylWatch() {
+  if (vinylObserver || vinylTimer) return
+  checkVinyl()
+  if (window.MutationObserver) {
+    vinylObserver = new MutationObserver(scheduleVinylCheck)
+    vinylObserver.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style", "class"]
+    })
+  }
+  vinylTimer = setInterval(checkVinyl, 250)
+}
+
+function stopVinylWatch() {
+  if (vinylObserver) { vinylObserver.disconnect(); vinylObserver = null }
+  if (vinylTimer) { clearInterval(vinylTimer); vinylTimer = null }
+  vinylOn = false
+  vinylPending = false
+  if (badge) badge.classList.remove("cc-hidden")
+}
+
 // One lamp per row, assigned from the slug so a plugin always keeps its colour.
 const CC_LAMPS = ["sky", "mint", "lilac", "amber", "rose"]
 function lampFor(slug) {
@@ -192,10 +246,12 @@ plugin.onLoad(function () {
   if (window.requestAnimationFrame) window.requestAnimationFrame(positionBadge)
   setTimeout(positionBadge, 400)
   window.addEventListener("resize", positionBadge)
+  startVinylWatch()
 })
 
 plugin.onUnload(function () {
   window.removeEventListener("resize", positionBadge)
+  stopVinylWatch()
   document.documentElement.removeAttribute("data-cc-badge-on")
   ;["--cc-badge-x", "--cc-badge-y", "--cc-badge-size"].forEach(k =>
     document.documentElement.style.removeProperty(k))

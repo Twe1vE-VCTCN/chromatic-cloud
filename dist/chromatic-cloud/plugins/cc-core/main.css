@@ -47,7 +47,14 @@
   z-index: 2147483646;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.15s ease-out, box-shadow 0.15s ease-out;
+  transition: transform 0.15s ease-out, box-shadow 0.15s ease-out, opacity 0.12s ease-out;
+}
+/* Hidden while the vinyl/lyrics detail page is open: its dropdown/back button
+   sits in the same top-left corner where the badge normally floats. */
+[data-cc-badge].cc-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 [data-cc-badge].cc-logo {
   background-position: center;
