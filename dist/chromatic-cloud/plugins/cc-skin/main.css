@@ -266,6 +266,20 @@ html[data-cc-glass-bar="light"] body[data-cc-skin-on="1"] #vinyl-page-container 
               inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
 }
 
+/* The lyrics page auto-hides its playback bar by collapsing the footer to a
+   couple of pixels. Drop all glass chrome then, so no border hairline, shadow
+   or blurred strip is left at the bottom of the page. cc-skin.js toggles the
+   attribute from the footer's real height, so the bar still restores fully
+   when it slides back in. */
+html[data-cc-bar-collapsed="1"] body[data-cc-skin-on="1"] #vinyl-page-container .page-footer {
+  border-width: 0 !important;
+  border-color: transparent !important;
+  background: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
 body[data-cc-skin-on="1"] [class*="VinylPageBarWrapper_"] {
   background: transparent !important;
   background-image: none !important;

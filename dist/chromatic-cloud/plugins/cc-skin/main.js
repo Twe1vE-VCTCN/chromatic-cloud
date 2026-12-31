@@ -358,6 +358,49 @@ let vinylObserver = null
 let vinylTimer = null
 let vinylPending = false
 
+// NetEase auto-hides the lyrics-page playback bar by collapsing the footer
+// down to 2px. Our glass chrome (1px border, shadow, backdrop blur) would
+// otherwise remain as a thin hairline at the bottom of the page, so tag the
+// document while the bar is collapsed and let CSS drop the chrome.
+let barEl = null
+let barRO = null
+let barCollapsed = false
+
+function setBarCollapsed(v) {
+  if (v === barCollapsed) return
+  barCollapsed = v
+  if (v) document.documentElement.setAttribute("data-cc-bar-collapsed", "1")
+  else document.documentElement.removeAttribute("data-cc-bar-collapsed")
+}
+
+function measureBar() {
+  if (!barEl) return
+  const h = barEl.getBoundingClientRect().height
+  setBarCollapsed(h <= 18)
+}
+
+function syncBarWatch() {
+  let footer = null
+  if (vinylOn) footer = document.querySelector("#vinyl-page-container .page-footer")
+  if (footer !== barEl) {
+    if (barRO) { barRO.disconnect(); barRO = null }
+    barEl = footer
+    if (footer && window.ResizeObserver) {
+      barRO = new ResizeObserver(measureBar)
+      barRO.observe(footer)
+    }
+  }
+  if (!barEl) { setBarCollapsed(false); return }
+  measureBar()
+}
+
+function releaseBarWatch() {
+  if (barRO) { barRO.disconnect(); barRO = null }
+  barEl = null
+  barCollapsed = false
+  document.documentElement.removeAttribute("data-cc-bar-collapsed")
+}
+
 function syncVinyl() {
   const vp = document.getElementById("vinyl-page-container")
   let on = false
@@ -365,10 +408,12 @@ function syncVinyl() {
     const cs = getComputedStyle(vp)
     on = cs.display !== "none" && cs.visibility !== "hidden"
   }
-  if (on === vinylOn) return
-  vinylOn = on
-  if (on) document.documentElement.setAttribute("data-cc-vinyl", "1")
-  else document.documentElement.removeAttribute("data-cc-vinyl")
+  if (on !== vinylOn) {
+    vinylOn = on
+    if (on) document.documentElement.setAttribute("data-cc-vinyl", "1")
+    else document.documentElement.removeAttribute("data-cc-vinyl")
+  }
+  syncBarWatch()
 }
 
 function scheduleVinylSync() {
@@ -397,6 +442,7 @@ function startVinylWatch() {
 function stopVinylWatch() {
   if (vinylObserver) { vinylObserver.disconnect(); vinylObserver = null }
   if (vinylTimer) { clearInterval(vinylTimer); vinylTimer = null }
+  releaseBarWatch()
   vinylOn = false
   vinylPending = false
   document.documentElement.removeAttribute("data-cc-vinyl")
