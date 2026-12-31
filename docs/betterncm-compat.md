@@ -26,11 +26,11 @@
 | PlaybackRate (`PlaybackRate`) | 通过 | 无报错 |
 | AdvancedPlayBar (`advanced-playbar`) | 通过 | 无报错（`startup_script` 被当作页面脚本注入，内容为空操作） |
 | EasyAudioVisualizer (`easy-audio-visualizer`) | 通过 | 无报错 |
-| BGEnhanced (`BGEnhanced`) | 失败 | `onLoad` 回调没有收到插件对象：`_selfPlugin.mainPlugin` 抛 `Cannot read property 'mainPlugin' of undefined` |
-| MoTheme (`MoTheme`) | 失败 | `onAllPluginsLoaded` 回调没有收到已加载插件表：`plugins.StylesheetLoader` 为 undefined |
-| MikuPlugin (`MikuPlugin`) | 失败 | 同 MoTheme（依赖 `plugins.StylesheetLoader`，且需要 `plugin.pluginPath` 拼 CSS 路径） |
-| Material You (`MaterialYouTheme`) | 失败 | `onAllPluginsLoaded` 触发时播放栏尚未挂载，`MutationObserver.observe(null)` 报 `parameter 1 is not of type Node` |
-| BetterCloudSearch (`BetterCloudSearch`) | 未通过 | 加载无报错，但调用了缺失的 `betterncm.app.getSucceededHijacks()`（在 Promise 链内，失败被吞） |
+| BGEnhanced (`BGEnhanced`) | 通过（补齐后） | 需 `onLoad(fn)` 传入插件对象（`p.mainPlugin`）与页面全局 `h`（React JSX 工厂）；补齐后 `onLoad` 正常执行，`.BGEnhanced-BackgoundDom` 已挂载 |
+| MoTheme (`MoTheme`) | 通过（补齐后） | 需 `onAllPluginsLoaded` 传入插件表、模块顶层 `this`、`plugin.pluginPath`、`plugin.getConfig/setConfig`、全局 `dom`；补齐后 `theme.css` 经 StylesheetLoader 加载成功（`#BetterNCM_StyleSheet_MoTheme` 17792 字节，`--MoTheme-bottomMusicBar_radius: 8px`，body 类 `MoTheme-bottomMusicBar_rainbowStrip` 生效），设置页正常渲染 17 个输入项 |
+| MikuPlugin (`MikuPlugin`) | 部分通过（补齐后） | 需 `pluginPath` + 插件表；`StylesheetLoader.loadStylesheet` 调用成功并创建 `#BetterNCM_StyleSheet_miku-plugin`，但该插件包本身只带 `main-prod.js`/`menu.js`、未打包 `main-prod.css`，所以样式内容为空（非宿主问题） |
+| Material You (`MaterialYouTheme`) | 失败（插件与客户端版本不兼容） | 实测网易云 3.1.46 不存在 `#main-player`、`#pri-skin-gride`、`#skin_default`（NCM v2 旧 DOM），插件在 `onLoad` 中 `MutationObserver.observe(null)` 抛错，与宿主触发时机无关；补宿主无法解决 |
+| BetterCloudSearch (`BetterCloudSearch`) | 部分通过（补齐后） | 补齐 `betterncm.app.getSucceededHijacks()`（返回 `[]`）后不再抛 TypeError，插件仅在控制台记录 hijack 未成功提示 |
 
 18 个实测插件里 13 个通过、1 个部分通过（BetterCloudSearch）、4 个失败；4 个失败全部指向宿主回调约定而非插件本身。
 
@@ -139,7 +139,30 @@
 | TaskBarLyrics | `taskbar_lyrics_extension` | 2 | 需要 `native_plugin` 原生桥 |
 | 设置保存修复 | `SettingsSaveFix` | 1 | 无页面注入资源（纯 DLL） |
 
+## 运行时补齐（2027-01-01）
+
+在 `dist/chromatic-cloud/scripts/00_plugin_host.js` 的 `RUNTIME_BOOTSTRAP` / 资源包装器中补齐了下表中的 P0、P1 与两项 P2，并由 `cc-core` 的插件设置页配合支持 `onConfig(tools)`：
+
+| 项目 | 实现 |
+| --- | --- |
+| `onLoad(fn)` 传参 | `item.fn.call(plugin, plugin)`：`this` 与第一个参数都是插件对象，`this.mainPlugin` / `p.mainPlugin` 均可用 |
+| `onAllPluginsLoaded(fn)` 传参 | `fn.call(plugin, window.loadedPlugins)`：插件表同时按 slug 与插件名索引 |
+| 模块顶层 `this` | 生成的插件资源包装器改为 `.call(plugin, plugin, betterncm, loadedPlugins)`，`StylesheetLoader` 的 `this.loadStylesheet = ...` 挂到插件对象上 |
+| `plugin.pluginPath` | 宿主 `load_plugins` 把插件目录绝对路径写入 manifest，运行时挂到 `plugin.pluginPath`（无尾部分隔符，可直接 `${pluginPath}/theme.css`） |
+| `plugin.getConfig/setConfig` | 同步读写，按插件存于 `<数据目录>\plugin_config\<slug>.json`（经同步 fs 桥写入，不受 URL 长度限制；保留布尔/数字/对象类型，未设置时返回默认值） |
+| `betterncm.app.getSucceededHijacks()` | 返回 `Promise.resolve([])`（宿主不改原生模板，诚实降级不抛错） |
+| React JSX 桥 | 全局 `window.h = React.createElement`、`window.f = React.Fragment`，轮询等待网易云暴露 `window.React` 后挂载（BGEnhanced 依赖） |
+| 全局 `dom` | `window.dom = betterncm.utils.dom`，并修复 `dom(tag, settings, ...children)` 子节点从第 3 个参数开始（原实现从第 4 个开始会吞掉首个子节点） |
+| `onConfig(tools)` | `cc-core` 设置页现在向 `onConfig` 回调传入 `{ container, makeBtn, makeInput }`，返回的 DOM 会挂到面板内；旧 `({ container })` 写法保持不变 |
+| 触发时机 | `onLoad` / `onAllPluginsLoaded` 等 `#root` 有内容且底部 `footer`（或 `.brt` / `DefaultBarWrapper_`）出现后再触发，4 秒超时兜底；实测内置插件启动时 `onLoad` 仅从脚本加载完成推迟约 0.3 秒（React/ReactDOM ≈1.8s、footer ≈1.8s、`DefaultBarWrapper_` ≈3.6s） |
+
+实测（网易云 3.1.46，测试包放 `packages/` 自动解压）：BGEnhanced、MoTheme 由失败转为可用；MikuPlugin 可加载（其包内缺 CSS）；BetterCloudSearch 不再抛错；MaterialYouTheme 仍失败但原因确认为插件依赖 NCM v2 旧 DOM（`#main-player` / `#pri-skin-gride` / `#skin_default` 均不存在），不是宿主缺口。内置插件（cc-core / cc-skin 等）在该改动下无控制台错误。
+
+尚未补齐：`betterncm.ncm`（`openUrl`、`getPlayingSong`、`getPlaying`、`findApiFunction`、`findNativeFunction`、`getNCMVersion`）、`onConfig` 的 `makeSelect` 等其余 tools、`betterncm_native.audio` FFT、`app.exec`（安全策略禁用）、原生 DLL 插件。
+
 ## 根因与修复优先级
+
+> 下表保留评估当时的缺口记录；P0、P1 以及 P2 中 `onAllPluginsLoaded` 时机 / `onConfig` tools 已于 2027-01-01 补齐（见上节），其余 P2/P3 仍未实现。
 
 按「改动量 / 解锁数量」排序：
 

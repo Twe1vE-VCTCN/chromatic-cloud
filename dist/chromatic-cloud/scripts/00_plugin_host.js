@@ -152,6 +152,12 @@ const RUNTIME_BOOTSTRAP = String.raw`
       return betterncmFetch("/app/open_file_dialog?filter=" + e(filter || "") +
         "&initialDir=" + e(initialDir || "")).then(function (r) { return r.text(); });
     },
+    // BetterNCM records native template hijacks here. Chromatic Cloud does not
+    // patch NetEase's native template engine, so the honest answer is an empty
+    // list; plugins that check it degrade gracefully instead of throwing.
+    getSucceededHijacks: function () {
+      return Promise.resolve([]);
+    },
     isLightTheme: function () {
       return betterncmFetch("/app/is_light_theme").then(function (r) { return r.json(); });
     },
@@ -223,7 +229,7 @@ const RUNTIME_BOOTSTRAP = String.raw`
           el.setAttribute(k, String(settings[k]));
         }
       }
-      for (var i = 3; i < arguments.length; i++) {
+      for (var i = 2; i < arguments.length; i++) {
         var child = arguments[i];
         if (child === null || child === undefined) continue;
         el.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
@@ -231,6 +237,27 @@ const RUNTIME_BOOTSTRAP = String.raw`
       return el;
     }
   };
+
+  // BetterNCM exposes dom() as a page global (StylesheetLoader, MoTheme and
+  // many settings pages call it without importing anything).
+  window.dom = utilsApi.dom;
+
+  // BetterNCM also bridges React's JSX helpers onto window once NetEase has
+  // exposed React: compiled plugins such as BGEnhanced call h(...) directly.
+  function installReactBridge() {
+    try {
+      if (!window.h && window.React && typeof window.React.createElement === "function") {
+        window.h = window.React.createElement;
+      }
+      if (!window.f && window.React) window.f = window.React.Fragment;
+    } catch (err) {}
+    return !!(window.h && window.f);
+  }
+  installReactBridge();
+  (function waitReactBridge() {
+    if (installReactBridge()) return;
+    setTimeout(waitReactBridge, 120);
+  })();
 
   // BetterNCM v2 native (synchronous) API object, backed by sync XHR.
   var nativeFs = {
@@ -323,6 +350,42 @@ const RUNTIME_BOOTSTRAP = String.raw`
     }
   };
 
+  // Per-plugin settings for BetterNCM's synchronous plugin.getConfig/setConfig.
+  // Stored as <dataPath>/plugin_config/<slug>.json (written through the sync
+  // fs bridge, so values are not limited by URL length).
+  var configSep = dataPath.indexOf("\\") >= 0 ? "\\" : "/";
+  var pluginConfigDir = dataPath + configSep + "plugin_config";
+  var pluginConfigStore = {};
+  var pluginConfigDirReady = false;
+
+  function pluginConfigPath(slug) {
+    return pluginConfigDir + configSep + String(slug).replace(/[^a-zA-Z0-9_.-]/g, "_") + ".json";
+  }
+
+  function loadPluginConfig(slug) {
+    if (pluginConfigStore[slug]) return pluginConfigStore[slug];
+    var obj = {};
+    try {
+      var raw = nativeFs.readFileText(pluginConfigPath(slug));
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !(parsed instanceof Array)) obj = parsed;
+      }
+    } catch (err) {}
+    pluginConfigStore[slug] = obj;
+    return obj;
+  }
+
+  function savePluginConfig(slug) {
+    try {
+      if (!pluginConfigDirReady) {
+        nativeFs.mkdir(pluginConfigDir);
+        pluginConfigDirReady = true;
+      }
+      nativeFs.writeFileText(pluginConfigPath(slug), JSON.stringify(pluginConfigStore[slug]));
+    } catch (err) {}
+  }
+
   window.__ccCreatePlugin = function (slug) {
     var m = null;
     for (var i = 0; i < manifests.length; i++) {
@@ -340,7 +403,19 @@ const RUNTIME_BOOTSTRAP = String.raw`
         version: m.version,
         author: m.author,
         description: m.description || "",
+        pluginPath: m.pluginPath || "",
         mainPlugin: null,
+        getConfig: function (key, defaultValue) {
+          var store = loadPluginConfig(slug);
+          if (arguments.length === 0) return store;
+          return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : defaultValue;
+        },
+        setConfig: function (key, value) {
+          var store = loadPluginConfig(slug);
+          store[key] = value;
+          savePluginConfig(slug);
+          return value;
+        },
         onLoad: function (fn) { onLoadFns.push({ slug: slug, fn: fn }); },
         onConfig: function (fn) { configFns[slug] = fn; },
         onAllPluginsLoaded: function (fn) { onAllFns.push({ slug: slug, fn: fn }); },
@@ -365,29 +440,69 @@ const RUNTIME_BOOTSTRAP = String.raw`
   window.__ccConfigFns = configFns;
 
   var started = false;
+  // NetEase renders its React shell shortly after the plugin scripts run
+  // (measured: React/ReactDOM at ~1.9s, playback footer ~7ms later, while the
+  // bar wrapper only appears around 3.5s). Plugins that touch the main layout
+  // from onLoad crash when called before that shell exists, so wait for the
+  // root content plus the playback footer (4s timeout as a fallback).
+  function appShellReady() {
+    if (!document.body) return false;
+    var root = document.getElementById("root");
+    if (!root || root.childElementCount === 0) return false;
+    return !!(document.querySelector("footer") ||
+      document.querySelector(".brt") ||
+      document.querySelector('[class*="DefaultBarWrapper_"]'));
+  }
+
   function start() {
     if (started) return;
     started = true;
-    var fire = function () {
+    var loadFired = false;
+    var allFired = false;
+    var fireLoad = function () {
+      if (loadFired) return;
+      loadFired = true;
       for (var i = 0; i < onLoadFns.length; i++) {
         var item = onLoadFns[i];
+        var p = window.loadedPlugins[item.slug];
+        // BetterNCM calls onLoad(fn) with the plugin object as both "this" and
+        // the first argument (BGEnhanced reads p.mainPlugin, StylesheetLoader
+        // writes this.loadStylesheet).
         try {
-          item.fn.call(window.loadedPlugins[item.slug]);
+          item.fn.call(p, p);
         } catch (e) {
           console.error("[Chromatic Cloud] plugin.onLoad failed:", item.slug, e);
         }
       }
+    };
+    var fireAll = function () {
+      if (allFired) return;
+      allFired = true;
       for (var j = 0; j < onAllFns.length; j++) {
+        var a = onAllFns[j];
+        var p2 = window.loadedPlugins[a.slug];
+        // BetterNCM passes the loaded plugin table so themes can reach
+        // dependencies such as plugins.StylesheetLoader.
         try {
-          onAllFns[j].fn.call(window.loadedPlugins[onAllFns[j].slug]);
+          a.fn.call(p2, window.loadedPlugins);
         } catch (e) {
           console.error("[Chromatic Cloud] onAllPluginsLoaded failed:", e);
         }
       }
       window.dispatchEvent(new CustomEvent("chromatic-cloud:plugins-ready", { detail: manifests }));
     };
-    if (document.body) fire();
-    else document.addEventListener("DOMContentLoaded", fire);
+    var waitStart = Date.now();
+    var waitForShell = function () {
+      if (appShellReady() || Date.now() - waitStart > 4000) {
+        fireLoad();
+        // Let onLoad side effects (StylesheetLoader registering loadStylesheet)
+        // settle before dependent plugins run their onAllPluginsLoaded.
+        setTimeout(fireAll, 50);
+        return;
+      }
+      setTimeout(waitForShell, 80);
+    };
+    waitForShell();
   }
 
   // Called by __cc_loader.js after every external plugin script has executed.
@@ -544,7 +659,10 @@ function write_runtime_assets(data_dir, current, api) {
       const asset = "__cc_asset_" + safe_slug + "_" + i + (res.is_css ? ".css" : ".js")
       let content = res.content
       if (!res.is_css) {
-        content = `;(function(plugin, betterncm, loadedPlugins){\n${res.content}\n})(window.__ccCreatePlugin(${JSON.stringify(slug)}), window.betterncm, window.loadedPlugins);`
+        // `.call(plugin, ...)` so module-level `this` is the plugin object
+        // (StylesheetLoader does `this.loadStylesheet = ...` from onLoad).
+        const call = `window.__ccCreatePlugin(${JSON.stringify(slug)})`
+        content = `;(function(plugin, betterncm, loadedPlugins){\n${res.content}\n}).call(${call}, ${call}, window.betterncm, window.loadedPlugins);`
       }
       fs.write_text(join(out, asset), content)
       resources.push({ slug: slug, file: res.file, is_css: res.is_css, asset: asset })
@@ -617,7 +735,8 @@ function load_plugins(data_dir) {
           author: manifest.author || "",
           description: manifest.description || "",
           type: manifest.type || "extension",
-          betterncm_version: manifest.betterncm_version || BETTERNCM_COMPAT_VERSION
+          betterncm_version: manifest.betterncm_version || BETTERNCM_COMPAT_VERSION,
+          pluginPath: dir
         },
         resources
       })

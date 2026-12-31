@@ -303,6 +303,35 @@
   background: transparent;
   cursor: default;
 }
+[data-cc-panel] .cc-btn.cc-primary {
+  border-color: rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.14);
+}
+[data-cc-panel] .cc-btn.cc-primary:hover { background: rgba(255, 255, 255, 0.20); }
+
+/* Inputs from BetterNCM 1.x onConfig tools.makeInput() and plugin-built DOM */
+[data-cc-panel] .cc-input,
+[data-cc-panel] .cc-config > div > div input:not([type="range"]):not([type="checkbox"]):not([type="color"]) {
+  height: 28px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--cc-hairline-strong);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--cc-ink);
+  font: 13px/1 var(--cc-ui);
+  outline: none;
+}
+[data-cc-panel] .cc-input:focus,
+[data-cc-panel] .cc-config > div > div input:not([type="range"]):not([type="checkbox"]):not([type="color"]):focus {
+  border-color: rgba(255, 255, 255, 0.34);
+}
+[data-cc-panel] .cc-config > div > div {
+  margin-top: 8px;
+  color: var(--cc-ink-2);
+  font-size: 13px;
+}
 
 /* ---------- Settings view (rendered by each plugin's onConfig) ---------- */
 [data-cc-panel] .cc-config { margin-top: 4px; }

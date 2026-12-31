@@ -121,6 +121,52 @@ function renderPlugins() {
   }
 }
 
+function ccMakeBtn(text, onClick, primary) {
+  const btn = el("button", {
+    class: "cc-btn" + (primary ? " cc-primary" : ""),
+    type: "button"
+  }, text == null ? "" : String(text))
+  if (typeof onClick === "function") btn.onclick = onClick
+  return btn
+}
+
+function ccMakeInput(value, options) {
+  const input = document.createElement("input")
+  input.className = "cc-input"
+  input.type = "text"
+  input.value = value == null ? "" : String(value)
+  if (options && typeof options === "object") {
+    for (const k in options) {
+      const v = options[k]
+      if (k === "className" || k === "class") { input.className = "cc-input " + v; continue }
+      if (k === "style" && v && typeof v === "object") {
+        for (const s in v) input.style[s] = v[s]
+        continue
+      }
+      if (k.slice(0, 2) === "on" && typeof v === "function") {
+        input.addEventListener(k.slice(2), v)
+        continue
+      }
+      if (k === "value") { input.value = v == null ? "" : String(v); continue }
+      if (v === undefined || v === null || v === false) continue
+      if (v === true) input.setAttribute(k, "")
+      else input.setAttribute(k, String(v))
+    }
+  }
+  return input
+}
+
+// BetterNCM 1.x hands plugins an onConfig(tools) object whose makeBtn/makeInput
+// return DOM nodes; the legacy Chromatic Cloud convention ({ container }) is
+// still supported because tools.container points at the same box.
+function configTools(box) {
+  return {
+    container: box,
+    makeBtn: ccMakeBtn,
+    makeInput: ccMakeInput
+  }
+}
+
 function showConfig(manifest, configFn) {
   activeConfig = manifest.slug
   body.textContent = ""
@@ -133,7 +179,7 @@ function showConfig(manifest, configFn) {
 
   const box = el("div", { class: "cc-config" })
   try {
-    const node = configFn({ container: box })
+    const node = configFn(configTools(box))
     if (node && node.nodeType === 1) box.appendChild(node)
   } catch (e) {
     box.appendChild(el("div", { class: "cc-note" }, "设置界面加载失败：" + e))
