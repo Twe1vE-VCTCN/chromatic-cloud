@@ -123,8 +123,7 @@ TEST(IPCTest, Serialization) {
   ASSERT_TRUE(deserialized.has_value());
   EXPECT_EQ(deserialized->a, 42);
   EXPECT_FLOAT_EQ(deserialized->b, 3.14f);
-  auto vec = std::vector<char>{'x', 'y', 'z'};
-  EXPECT_EQ(deserialized->c, vec);
+  EXPECT_EQ(deserialized->c, std::string("xyz"));
 }
 
 TEST(IPCTest, ALotOfPackets) {
