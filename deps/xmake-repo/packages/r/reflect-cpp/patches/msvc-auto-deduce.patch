@@ -1,0 +1,26 @@
+--- a/include/rfl/view_t.hpp
++++ b/include/rfl/view_t.hpp
+@@ -11,9 +11,7 @@
+ /// Generates the named tuple that would be the result of to_view
+ template <class T, class... Ps>
+ using view_t =
+-    std::invoke_result_t<decltype(Processors<Ps...>::template process<
+-                                  T, internal::ptr_named_tuple_t<T>>),
+-                         internal::ptr_named_tuple_t<T>>;
++    decltype(Processors<Ps...>::template process<T, internal::ptr_named_tuple_t<T>>(std::declval<internal::ptr_named_tuple_t<T>>()));
+ 
+ }  // namespace rfl
+ 
+--- a/include/rfl/internal/processed_t.hpp
++++ b/include/rfl/internal/processed_t.hpp
+@@ -16,9 +16,7 @@
+ struct Processed<StructType, Processors<Ps...>> {
+   using PtrNamedTupleType = ptr_named_tuple_t<StructType>;
+   using type = typename remove_ptrs_nt<
+-      std::invoke_result_t<decltype(Processors<Ps...>::template process<
+-                                    StructType, PtrNamedTupleType>),
+-                           PtrNamedTupleType>>::NamedTupleType;
++      decltype(Processors<Ps...>::template process<StructType, PtrNamedTupleType>(std::declval<PtrNamedTupleType>()))>::NamedTupleType;
+ };
+ 
+ template <class StructType, class ProcessorsType>

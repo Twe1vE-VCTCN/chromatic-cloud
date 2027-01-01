@@ -1,6 +1,10 @@
 set_project("chromatic")
 set_policy("compatibility.version", "3.0")
 
+-- Project-local package repo: carries the reflect-cpp v0.27.1 MSVC 14.52 patch
+-- so CI (which starts from a clean xmake-repo) builds the same way as local.
+add_repositories("chromatic deps/xmake-repo")
+
 set_languages("c++23")
 set_warnings("all")
 add_rules("plugin.compile_commands.autoupdate", {outputdir = "build"})
