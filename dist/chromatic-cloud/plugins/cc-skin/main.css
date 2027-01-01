@@ -426,3 +426,77 @@ body[data-cc-skin-on="1"] [class*="VinylPageBarWrapper_"] {
   border-color: rgba(243, 245, 248, 0.55);
   color: var(--cc-ink, #f3f5f8);
 }
+
+/* Wallpaper Engine workshop gallery (cards render inside the cc-core panel) */
+.cc-we-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+.cc-we-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-hairline-strong, rgba(255, 255, 255, 0.16));
+  background: var(--cc-well, #151a21);
+  color: var(--cc-ink, #f3f5f8);
+  font: 12px/1 var(--cc-mono, Consolas, monospace);
+}
+.cc-we-input::placeholder { color: var(--cc-ink-3, rgba(243, 245, 248, 0.32)); }
+.cc-we-row .cc-btn { flex: none; }
+.cc-we-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+  padding: 10px 0 2px;
+}
+.cc-we-card {
+  border: 1px solid var(--cc-hairline, rgba(255, 255, 255, 0.09));
+  border-radius: 10px;
+  background: var(--cc-well, #151a21);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s ease-out;
+}
+.cc-we-card:hover { border-color: rgba(243, 245, 248, 0.4); }
+.cc-we-card.cc-we-active {
+  border-color: var(--cc-pearl, #f3f5f8);
+  box-shadow: 0 0 0 1px var(--cc-pearl, #f3f5f8);
+}
+.cc-we-card.cc-we-off { opacity: 0.45; cursor: default; }
+.cc-we-thumb {
+  aspect-ratio: 16 / 9;
+  background: rgba(255, 255, 255, 0.03);
+}
+.cc-we-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cc-we-noimg {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--cc-ink-3, rgba(243, 245, 248, 0.32));
+}
+.cc-we-title {
+  padding: 6px 8px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cc-ink, #f3f5f8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cc-we-type {
+  padding: 2px 8px 8px;
+  font-size: 11px;
+  color: var(--cc-ink-3, rgba(243, 245, 248, 0.42));
+}

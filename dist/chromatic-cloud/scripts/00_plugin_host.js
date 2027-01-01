@@ -140,6 +140,12 @@ const RUNTIME_BOOTSTRAP = String.raw`
     rename: function (path, dest) {
       return betterncmFetch("/fs/rename?path=" + e(path) + "&dest=" + e(dest))
         .then(function (r) { return r.status === 200; });
+    },
+    getDisks: function () {
+      return betterncmFetch("/fs/get_disks").then(function (r) { return r.json(); });
+    },
+    getLibraries: function () {
+      return betterncmFetch("/fs/get_libraries").then(function (r) { return r.json(); });
     }
   };
 

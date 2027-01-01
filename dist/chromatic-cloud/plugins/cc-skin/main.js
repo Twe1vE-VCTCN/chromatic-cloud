@@ -1,4 +1,5 @@
-// Chromatic Cloud Skin: custom local image/video background, no Wallpaper Engine integration.
+// Chromatic Cloud Skin: custom local image/video background with
+// Wallpaper Engine workshop scanning (see weScan* below).
 const CC_SKIN_CONFIG_KEY = "cc-skin.config"
 const CC_SKIN_DEFAULTS = {
   enabled: true,
@@ -30,6 +31,16 @@ let mountedUrl = ""
 let statusText = ""
 let statusIsError = false
 let statusListeners = []
+
+// ---- Wallpaper Engine workshop scanning ----
+// Scans Steam workshop content for app id 431960 (Wallpaper Engine) and
+// parses each item's project.json, the same approach mayflyTheme documents:
+// steamapps/workshop/content/431960/<id>/project.json gives
+// { title, type: "video"|"scene"|"web", file, preview }.
+const WE_APP_ID = "431960"
+const WE_LIST_KEY = "cc-skin.we.list"
+const WE_ROOTS_KEY = "cc-skin.we.roots"
+const weMountCache = new Map()
 
 function cloneDefaults() {
   return Object.assign({}, CC_SKIN_DEFAULTS)
@@ -282,6 +293,206 @@ function chooseFile(kind) {
   })
 }
 
+// ---- Wallpaper Engine scan implementation ----
+
+function weMountUrl(path) {
+  if (!path) return Promise.resolve("")
+  if (weMountCache.has(path)) return Promise.resolve(weMountCache.get(path))
+  return window.betterncm.fs.mountFile(path).then(url => {
+    if (url) weMountCache.set(path, url)
+    return url || ""
+  }).catch(() => "")
+}
+
+function weLoadList() {
+  try {
+    const list = JSON.parse(localStorage.getItem(WE_LIST_KEY) || "[]")
+    return Array.isArray(list) ? list : []
+  } catch (e) { return [] }
+}
+
+function weSaveList(list) {
+  try { localStorage.setItem(WE_LIST_KEY, JSON.stringify(list.slice(0, 400))) } catch (e) {}
+}
+
+function weLoadRoots() {
+  try {
+    const roots = JSON.parse(localStorage.getItem(WE_ROOTS_KEY) || "[]")
+    return Array.isArray(roots) ? roots : []
+  } catch (e) { return [] }
+}
+
+function weSaveRoots(roots) {
+  try { localStorage.setItem(WE_ROOTS_KEY, JSON.stringify(roots.slice(0, 20))) } catch (e) {}
+}
+
+// libraryfolders.vdf is Valve's keyvalues format; every library shows up as
+// "path" "C:\\Program Files (x86)\\Steam\\steamapps" style pairs.
+function weVdfLibraries(text) {
+  const out = []
+  if (!text) return out
+  const re = /"path"\s*"([^"]+)"/g
+  let m
+  while ((m = re.exec(text))) {
+    const p = m[1].replace(/\\\\/g, "\\")
+    if (p && out.indexOf(p) < 0) out.push(p)
+  }
+  return out
+}
+
+function weReadDir(path) {
+  return window.betterncm.fs.readDirWithDetails(path).then(entries => {
+    return Array.isArray(entries) ? entries : []
+  }).catch(() => null)
+}
+
+// Probe every fixed-volume for the usual Steam install folders, then expand
+// through steamapps/libraryfolders.vdf for libraries on other drives.
+async function weDetectLibraries() {
+  const roots = []
+  const fs = window.betterncm.fs
+  let disks = []
+  try {
+    const d = fs.getDisks
+      ? await fs.getDisks()
+      : (window.betterncm_native && window.betterncm_native.fs && window.betterncm_native.fs.getDisks
+          ? window.betterncm_native.fs.getDisks() : null)
+    if (Array.isArray(d)) disks = d.map(x => (x && x.disk) || x).filter(Boolean)
+  } catch (e) {}
+  if (!disks.length) disks = ["C:"]
+  const candidates = []
+  for (const disk of disks) {
+    for (const sub of ["Program Files (x86)/Steam", "Program Files/Steam", "Steam"]) {
+      candidates.push(disk.replace(/[\\/]+$/, "") + "/" + sub)
+    }
+  }
+  for (const cand of candidates) {
+    if (!(await weReadDir(cand + "/steamapps"))) continue
+    if (roots.indexOf(cand) < 0) roots.push(cand)
+    try {
+      const text = await fs.readFileText(cand + "/steamapps/libraryfolders.vdf")
+      for (const lib of weVdfLibraries(text)) {
+        if (lib && roots.indexOf(lib) < 0) roots.push(lib)
+      }
+    } catch (e) {}
+  }
+  return roots
+}
+
+// Accepts the 431960 dir itself or any of its parent levels, so a user can
+// paste "Steam", "steamapps", "workshop" or "content" too.
+function weNormalizeRoot(input) {
+  let p = String(input || "").trim().replace(/[\\/]+$/, "")
+  if (!p) return ""
+  const base = p.split(/[\\/]/).pop().toLowerCase()
+  if (base === WE_APP_ID) return p
+  if (base === "content") return p + "/" + WE_APP_ID
+  if (base === "workshop") return p + "/content/" + WE_APP_ID
+  if (base === "steamapps") return p + "/workshop/content/" + WE_APP_ID
+  return p + "/steamapps/workshop/content/" + WE_APP_ID
+}
+
+// Scan one .../workshop/content/431960 directory into wallpaper entries.
+async function weScanWorkshop(workshopRoot) {
+  const entries = await weReadDir(workshopRoot)
+  if (!entries) return { error: "无法读取目录：" + workshopRoot }
+  const items = entries.filter(x => x.type === "directory")
+  const found = []
+  const fs = window.betterncm.fs
+  const batch = 8
+  for (let i = 0; i < items.length; i += batch) {
+    const slice = items.slice(i, i + batch)
+    const part = await Promise.all(slice.map(async item => {
+      const dir = String(item.path).replace(/\\/g, "/")
+      const entry = {
+        id: dir,
+        title: item.name,
+        type: "",
+        media: "",
+        preview: "",
+        supported: false
+      }
+      let pj = null
+      try {
+        pj = JSON.parse(await fs.readFileText(dir + "/project.json"))
+      } catch (e) {}
+      if (pj && typeof pj.title === "string" && pj.title) entry.title = pj.title
+      if (pj && typeof pj.type === "string") entry.type = pj.type
+      if (pj && typeof pj.file === "string" && pj.file) {
+        const media = dir + "/" + pj.file.replace(/^[\\/]+/, "").replace(/\\/g, "/")
+        const kind = entry.type.toLowerCase()
+        const looksVideo = VIDEO_RE.test(media)
+        const looksImage = IMAGE_RE.test(media)
+        if (looksVideo && (kind === "video" || !kind)) {
+          entry.media = media
+          entry.supported = true
+        } else if (looksImage && (kind === "image" || !kind)) {
+          entry.media = media
+          entry.supported = true
+        }
+      }
+      // Preview: project.json's field, then the conventional preview.jpg,
+      // then the first image file in the item directory.
+      const tryNames = []
+      if (pj && typeof pj.preview === "string" && pj.preview) {
+        tryNames.push(pj.preview.replace(/\\/g, "/").replace(/^[\\/]+/, ""))
+      }
+      tryNames.push("preview.jpg")
+      for (const name of tryNames) {
+        const p = dir + "/" + name
+        let ok = false
+        try { ok = await fs.exists(p) } catch (e) {}
+        if (ok) { entry.preview = p; break }
+      }
+      if (!entry.preview) {
+        try {
+          const files = await fs.readDirWithDetails(dir)
+          const img = (files || []).find(x => x.type === "file" && IMAGE_RE.test(x.name))
+          if (img) entry.preview = String(img.path).replace(/\\/g, "/")
+        } catch (e) {}
+      }
+      return entry
+    }))
+    for (const entry of part) found.push(entry)
+  }
+  return { items: found }
+}
+
+let weScanning = false
+
+async function weScan(manualRoot, onProgress) {
+  if (weScanning) return []
+  weScanning = true
+  try {
+    const roots = []
+    const manual = weNormalizeRoot(manualRoot)
+    if (manual) roots.push(manual)
+    for (const lib of await weDetectLibraries()) {
+      const p = lib.replace(/[\\/]+$/, "") + "/steamapps/workshop/content/" + WE_APP_ID
+      if (roots.indexOf(p) < 0) roots.push(p)
+    }
+    for (const saved of weLoadRoots()) {
+      if (roots.indexOf(saved) < 0) roots.push(saved)
+    }
+    if (manual && weLoadRoots().indexOf(manual) < 0) {
+      weSaveRoots(weLoadRoots().concat(manual))
+    }
+    const list = []
+    const seen = {}
+    for (const root of roots) {
+      if (onProgress) { try { onProgress(root) } catch (e) {} }
+      const res = await weScanWorkshop(root)
+      for (const it of res.items || []) {
+        if (!seen[it.id]) { seen[it.id] = 1; list.push(it) }
+      }
+    }
+    weSaveList(list)
+    return list
+  } finally {
+    weScanning = false
+  }
+}
+
 function el(tag, attrs, text) {
   const node = document.createElement(tag)
   if (attrs) for (const k in attrs) node.setAttribute(k, attrs[k])
@@ -472,6 +683,83 @@ function buildSettings(container) {
   actions.appendChild(clearBtn)
   box.appendChild(actions)
 
+  // Wallpaper Engine workshop gallery: scan once, cached in localStorage,
+  // click a card to use that wallpaper as the background.
+  const weGrid = el("div", { class: "cc-we-grid" })
+  const weRenderGrid = async () => {
+    const list = weLoadList()
+    weGrid.innerHTML = ""
+    if (!list.length) {
+      weGrid.appendChild(el("div", { class: "cc-skin-note" },
+        "尚未扫描：点击「扫描壁纸」自动探测各磁盘的 Steam 创意工坊；自定义安装可粘贴 …\\steamapps\\workshop\\content\\431960 后再扫描。"))
+      return
+    }
+    for (const item of list) {
+      const active = item.supported && item.media === cfg.path
+      const card = el("div", {
+        class: "cc-we-card" + (active ? " cc-we-active" : "") + (item.supported ? "" : " cc-we-off")
+      })
+      const thumb = el("div", { class: "cc-we-thumb" })
+      if (item.preview) {
+        const img = document.createElement("img")
+        img.loading = "lazy"
+        img.alt = item.title
+        weMountUrl(item.preview).then(url => { if (url) img.src = url })
+        thumb.appendChild(img)
+      } else {
+        thumb.appendChild(el("div", { class: "cc-we-noimg" }, "无预览"))
+      }
+      card.appendChild(thumb)
+      card.appendChild(el("div", { class: "cc-we-title", title: item.title }, item.title))
+      card.appendChild(el("div", { class: "cc-we-type" },
+        (item.type || "未知") + (item.supported ? "" : " · 暂不支持")))
+      card.onclick = () => {
+        if (!item.supported || !item.media) {
+          setStatus("「" + item.title + "」是" + (item.type || "未知") + "类型，不能直接用作背景", true)
+          return
+        }
+        setStatus("正在应用：" + item.title)
+        setConfig({ path: item.media, enabled: true }).then(refreshPath)
+      }
+      weGrid.appendChild(card)
+    }
+  }
+
+  const weRow = el("div", { class: "cc-skin-row cc-we-row" })
+  const weInput = document.createElement("input")
+  weInput.type = "text"
+  weInput.className = "cc-we-input"
+  weInput.placeholder = "（可选）粘贴 …\\steamapps\\workshop\\content\\431960"
+  const weBtn = el("button", { class: "cc-btn" }, "扫描壁纸")
+  weBtn.onclick = () => {
+    weBtn.disabled = true
+    weBtn.textContent = "扫描中…"
+    weScan(weInput.value, root => setStatus("正在扫描：" + root))
+      .then(list => {
+        weBtn.disabled = false
+        weBtn.textContent = "扫描壁纸"
+        const usable = list.filter(x => x.supported).length
+        setStatus(list.length
+          ? "扫描完成：共 " + list.length + " 个壁纸，可用 " + usable + " 个"
+          : "未找到 Wallpaper Engine 壁纸", list.length === 0)
+        weRenderGrid()
+      })
+      .catch(err => {
+        weBtn.disabled = false
+        weBtn.textContent = "扫描壁纸"
+        setStatus("扫描失败：" + String(err), true)
+      })
+  }
+  weRow.appendChild(weInput)
+  weRow.appendChild(weBtn)
+
+  box.appendChild(group("Wallpaper Engine"))
+  box.appendChild(weRow)
+  box.appendChild(weGrid)
+  weRenderGrid()
+  box.appendChild(el("div", { class: "cc-skin-note" },
+    "点击卡片把该壁纸设为网易云背景（视频自动静音循环）；场景/网页类壁纸无法直接使用。"))
+
   const status = el("div", { class: "cc-skin-note" })
   const off = onStatus((text, isError) => {
     status.textContent = text
@@ -565,7 +853,7 @@ function buildSettings(container) {
 
   box.appendChild(status)
   box.appendChild(el("div", { class: "cc-skin-note" },
-    "视频建议使用 WebM(VP9)；MP4 能否解码取决于客户端内置编解码器。仅覆盖网页内容区，原生标题栏不变；不含 Wallpaper Engine 联动。"))
+    "视频建议使用 WebM(VP9)；MP4 能否解码取决于客户端内置编解码器（网易云可播 MV，一般没问题）。仅覆盖网页内容区，原生标题栏不变。"))
 
   container.appendChild(box)
 }
@@ -574,7 +862,9 @@ window.__ccSkin = {
   getConfig: () => Object.assign({}, cfg),
   setConfig,
   apply,
-  chooseFile
+  chooseFile,
+  scanWallpaperEngine: weScan,
+  getWallpapers: weLoadList
 }
 
 plugin.onLoad(function () {
