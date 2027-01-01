@@ -97,8 +97,8 @@
   position: fixed;
   left: 16px;
   top: 52px;
-  width: calc(420px * var(--cc-panel-zoom, 1));
-  max-height: 72vh;
+  width: 420px;
+  height: 560px;
   display: none;
   flex-direction: column;
   box-sizing: border-box;
@@ -122,12 +122,59 @@
   transform: translateY(0);
 }
 
+/* ---------- Window drag / resize affordances ---------- */
+body.cc-panel-drag,
+body.cc-panel-drag * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+body.cc-panel-drag [data-cc-panel] .cc-head { cursor: move; }
+body.cc-panel-drag [data-cc-panel] .cc-resize-n,
+body.cc-panel-drag [data-cc-panel] .cc-resize-s { cursor: ns-resize !important; }
+body.cc-panel-drag [data-cc-panel] .cc-resize-e,
+body.cc-panel-drag [data-cc-panel] .cc-resize-w { cursor: ew-resize !important; }
+body.cc-panel-drag [data-cc-panel] .cc-resize-ne,
+body.cc-panel-drag [data-cc-panel] .cc-resize-sw { cursor: nesw-resize !important; }
+body.cc-panel-drag [data-cc-panel] .cc-resize-nw,
+body.cc-panel-drag [data-cc-panel] .cc-resize-se { cursor: nwse-resize !important; }
+
+[data-cc-panel] .cc-resize {
+  position: absolute;
+  z-index: 4;
+}
+[data-cc-panel] .cc-resize-n { left: 12px; right: 12px; top: 0; height: 7px; cursor: ns-resize; }
+[data-cc-panel] .cc-resize-s { left: 12px; right: 12px; bottom: 0; height: 8px; cursor: ns-resize; }
+[data-cc-panel] .cc-resize-e { right: 0; top: 12px; bottom: 12px; width: 7px; cursor: ew-resize; }
+[data-cc-panel] .cc-resize-w { left: 0; top: 12px; bottom: 12px; width: 7px; cursor: ew-resize; }
+[data-cc-panel] .cc-resize-nw { left: 0; top: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+[data-cc-panel] .cc-resize-ne { right: 0; top: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+[data-cc-panel] .cc-resize-sw { left: 0; bottom: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+[data-cc-panel] .cc-resize-se { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+[data-cc-panel] .cc-resize-se::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 10px;
+  height: 10px;
+  border-right: 1px solid rgba(243, 245, 248, 0.32);
+  border-bottom: 1px solid rgba(243, 245, 248, 0.32);
+  background: repeating-linear-gradient(135deg,
+    transparent 0, transparent 2px,
+    rgba(243, 245, 248, 0.32) 2px, rgba(243, 245, 248, 0.32) 3px,
+    transparent 3px, transparent 5px);
+}
+[data-cc-panel].cc-max .cc-resize { display: none; }
+
 /* ---------- Head ---------- */
 [data-cc-panel] .cc-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   padding: 18px 16px 14px;
+  cursor: move;
+  user-select: none;
+  -webkit-user-select: none;
 }
 [data-cc-panel] .cc-head-title {
   font-size: 17px;
@@ -158,8 +205,8 @@
   color: var(--cc-ink);
 }
 
-/* Zoom controls in the head: scale every settings page body in step with
-   the panel width, while the head itself stays a constant size. */
+/* Window controls in the head: live size readout (click to reset to the
+   default size) and a maximize/restore toggle. Content is never zoomed. */
 [data-cc-panel] .cc-head-actions {
   display: flex;
   align-items: center;
@@ -168,9 +215,10 @@
   border: 1px solid var(--cc-hairline);
   border-radius: 999px;
   background: var(--cc-well);
+  cursor: default;
 }
-[data-cc-panel] .cc-zoom-btn,
-[data-cc-panel] .cc-zoom-val {
+[data-cc-panel] .cc-win-btn,
+[data-cc-panel] .cc-win-val {
   height: 24px;
   padding: 0 8px;
   border: none;
@@ -180,20 +228,17 @@
   font: 13px/1 var(--cc-ui);
   cursor: pointer;
 }
-[data-cc-panel] .cc-zoom-val {
-  min-width: 42px;
+[data-cc-panel] .cc-win-val {
+  min-width: 68px;
   font: 11px/1 var(--cc-mono);
   color: var(--cc-ink-3);
 }
-[data-cc-panel] .cc-zoom-btn:hover:not(:disabled),
-[data-cc-panel] .cc-zoom-val:hover {
+[data-cc-panel] .cc-win-btn:hover,
+[data-cc-panel] .cc-win-val:hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--cc-ink);
 }
-[data-cc-panel] .cc-zoom-btn:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
+[data-cc-panel] .cc-head .cc-close { cursor: pointer; }
 
 /* ---------- Segmented tabs ---------- */
 [data-cc-panel] .cc-tabs {
@@ -228,7 +273,6 @@
   min-height: 0;
   padding: 0 16px 8px;
   overflow-y: auto;
-  zoom: var(--cc-panel-zoom, 1);
 }
 [data-cc-panel] .cc-body::-webkit-scrollbar { width: 8px; }
 [data-cc-panel] .cc-body::-webkit-scrollbar-thumb {

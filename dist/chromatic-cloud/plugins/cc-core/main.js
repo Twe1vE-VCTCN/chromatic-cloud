@@ -13,45 +13,161 @@ let body = null
 let currentTab = "plugins"
 let activeConfig = null
 
-// Panel zoom (applies to every settings page, including cc-skin).
-// CEF 72 supports CSS zoom; keep it on the scrollable body and widen the
-// panel shell in step so the head/close button stay at a constant size.
-const ZOOM_KEY = "cc-panel-zoom"
-const ZOOM_STEPS = [1, 1.25, 1.5, 1.75, 2]
-let panelZoom = 1
-let zoomLabel = null
-let zoomOutBtn = null
-let zoomInBtn = null
+// Window-like panel geometry: drag the title bar to move, drag any edge or
+// corner to stretch the panel (content reflows at constant font size, e.g.
+// the Wallpaper Engine gallery gains columns), double-click the title bar or
+// press the maximize button to fill the client. No CSS zoom anywhere.
+const RECT_KEY = "cc-panel-rect"
+const DEFAULT_RECT = { x: 16, y: 52, w: 420, h: 560 }
+const MIN_W = 340
+const MIN_H = 300
+let rect = Object.assign({}, DEFAULT_RECT)
+let restoreRect = null
+let sizeBtn = null
+let maxBtn = null
+let dragCleanup = null
 
-function loadZoom() {
+function viewW() { return document.documentElement.clientWidth || window.innerWidth || 1024 }
+function viewH() { return document.documentElement.clientHeight || window.innerHeight || 768 }
+
+function loadRect() {
   try {
-    const v = Number(localStorage.getItem(ZOOM_KEY))
-    if (v >= ZOOM_STEPS[0] && v <= ZOOM_STEPS[ZOOM_STEPS.length - 1]) panelZoom = v
+    const raw = localStorage.getItem(RECT_KEY)
+    if (!raw) return
+    const s = JSON.parse(raw)
+    const num = v => typeof v === "number" && isFinite(v) ? v : NaN
+    const r = { x: num(s.x), y: num(s.y), w: num(s.w), h: num(s.h) }
+    if (!isFinite(r.x) || !isFinite(r.y) || !isFinite(r.w) || !isFinite(r.h)) return
+    rect = r
+    if (s.maximized && s.restore && isFinite(num(s.restore.x))) {
+      restoreRect = {
+        x: num(s.restore.x), y: num(s.restore.y),
+        w: num(s.restore.w), h: num(s.restore.h)
+      }
+    }
   } catch (e) {}
 }
 
-function saveZoom() {
-  try { localStorage.setItem(ZOOM_KEY, String(panelZoom)) } catch (e) {}
+function saveRect() {
+  try {
+    const payload = Object.assign({}, rect)
+    if (restoreRect) payload.maximized = true, payload.restore = Object.assign({}, restoreRect)
+    localStorage.setItem(RECT_KEY, JSON.stringify(payload))
+  } catch (e) {}
 }
 
-function applyZoom() {
-  if (!panel || !body) return
-  panel.style.setProperty("--cc-panel-zoom", String(panelZoom))
-  if (zoomLabel) zoomLabel.textContent = Math.round(panelZoom * 100) + "%"
-  if (zoomOutBtn) zoomOutBtn.disabled = panelZoom <= ZOOM_STEPS[0]
-  if (zoomInBtn) zoomInBtn.disabled = panelZoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]
-}
-
-function stepZoom(delta) {
-  let idx = 0
-  for (let i = 0; i < ZOOM_STEPS.length; i++) {
-    if (Math.abs(ZOOM_STEPS[i] - panelZoom) < 0.001) { idx = i; break }
-    if (ZOOM_STEPS[i] < panelZoom) idx = i
+function clampRect() {
+  const W = viewW(), H = viewH()
+  rect.w = Math.round(Math.max(MIN_W, Math.min(rect.w, W - 8)))
+  rect.h = Math.round(Math.max(MIN_H, Math.min(rect.h, H - 8)))
+  rect.x = Math.round(Math.max(0, Math.min(rect.x, W - rect.w)))
+  rect.y = Math.round(Math.max(0, Math.min(rect.y, H - rect.h)))
+  if (restoreRect) {
+    restoreRect.w = Math.round(Math.max(MIN_W, Math.min(restoreRect.w, W - 8)))
+    restoreRect.h = Math.round(Math.max(MIN_H, Math.min(restoreRect.h, H - 8)))
+    restoreRect.x = Math.round(Math.max(0, Math.min(restoreRect.x, W - restoreRect.w)))
+    restoreRect.y = Math.round(Math.max(0, Math.min(restoreRect.y, H - restoreRect.h)))
   }
-  const next = Math.max(0, Math.min(ZOOM_STEPS.length - 1, idx + delta))
-  panelZoom = ZOOM_STEPS[next]
-  saveZoom()
-  applyZoom()
+  return rect
+}
+
+function applyRect() {
+  if (!panel) return
+  clampRect()
+  panel.style.left = rect.x + "px"
+  panel.style.top = rect.y + "px"
+  panel.style.width = rect.w + "px"
+  panel.style.height = rect.h + "px"
+  panel.classList.toggle("cc-max", !!restoreRect)
+  if (sizeBtn) {
+    sizeBtn.textContent = rect.w + " × " + rect.h
+    sizeBtn.title = "点击恢复默认尺寸 " + DEFAULT_RECT.w + " × " + DEFAULT_RECT.h
+  }
+  if (maxBtn) {
+    maxBtn.textContent = restoreRect ? "❐" : "□"
+    maxBtn.title = restoreRect ? "还原窗口" : "最大化"
+    maxBtn.setAttribute("aria-label", maxBtn.title)
+  }
+}
+
+function resetRect() {
+  restoreRect = null
+  rect = Object.assign({}, DEFAULT_RECT)
+  applyRect()
+  saveRect()
+}
+
+function setMaximized(on) {
+  if (on) {
+    if (!restoreRect) restoreRect = Object.assign({}, rect)
+    rect = { x: 8, y: 8, w: viewW() - 16, h: viewH() - 16 }
+  } else {
+    rect = restoreRect ? Object.assign({}, restoreRect) : Object.assign({}, DEFAULT_RECT)
+    restoreRect = null
+  }
+  applyRect()
+  saveRect()
+}
+
+function endDrag() {
+  if (!dragCleanup) return
+  const fn = dragCleanup
+  dragCleanup = null
+  fn()
+}
+
+function beginDrag(e, mode, dir) {
+  if (!panel || e.button !== 0 || restoreRect) return
+  if (e.target.closest) {
+    if (mode === "move" && e.target.closest("button, input, select, a, .cc-resize")) return
+    if (mode === "resize" && !e.target.closest(".cc-resize")) return
+  }
+  e.preventDefault()
+  e.stopPropagation()
+  endDrag()
+  const start = {
+    mx: e.clientX, my: e.clientY,
+    x: rect.x, y: rect.y, w: rect.w, h: rect.h
+  }
+  document.body.classList.add("cc-panel-drag")
+  const onMove = ev => {
+    const dx = ev.clientX - start.mx
+    const dy = ev.clientY - start.my
+    const W = viewW(), H = viewH()
+    if (mode === "move") {
+      rect.x = Math.round(Math.max(0, Math.min(start.x + dx, W - start.w)))
+      rect.y = Math.round(Math.max(0, Math.min(start.y + dy, H - start.h)))
+    } else {
+      let x = start.x, y = start.y, w = start.w, h = start.h
+      if (dir.indexOf("e") >= 0) w = Math.max(MIN_W, Math.min(start.w + dx, W - start.x))
+      if (dir.indexOf("s") >= 0) h = Math.max(MIN_H, Math.min(start.h + dy, H - start.y))
+      if (dir.indexOf("w") >= 0) {
+        const nx = Math.max(0, Math.min(start.x + dx, start.x + start.w - MIN_W))
+        w = start.w + (start.x - nx)
+        x = nx
+      }
+      if (dir.indexOf("n") >= 0) {
+        const ny = Math.max(0, Math.min(start.y + dy, start.y + start.h - MIN_H))
+        h = start.h + (start.y - ny)
+        y = ny
+      }
+      rect = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) }
+    }
+    applyRect()
+  }
+  const onUp = () => {
+    endDrag()
+    saveRect()
+  }
+  dragCleanup = () => {
+    document.removeEventListener("mousemove", onMove)
+    document.removeEventListener("mouseup", onUp)
+    window.removeEventListener("blur", onUp)
+    document.body.classList.remove("cc-panel-drag")
+  }
+  document.addEventListener("mousemove", onMove)
+  document.addEventListener("mouseup", onUp)
+  window.addEventListener("blur", onUp)
 }
 
 // The badge floats above the stock logo in the sidebar. While the vinyl /
@@ -286,36 +402,43 @@ function applyLogo() {
 plugin.onLoad(function () {
   if (document.querySelector("[data-cc-badge]")) return
 
-  loadZoom()
+  loadRect()
   badge = el("div", { "data-cc-badge": "1", role: "button", "aria-label": "Chromatic Cloud 插件管理" })
   badge.title = "Chromatic Cloud · 点击打开插件管理面板"
   document.documentElement.setAttribute("data-cc-badge-on", "1")
   applyLogo()
 
   panel = el("div", { "data-cc-panel": "1" })
-  const head = el("div", { class: "cc-head" })
+  const head = el("div", { class: "cc-head", title: "拖动移动 · 双击最大化" })
   const headText = el("div", {})
   headText.appendChild(el("div", { class: "cc-head-title" }, "Chromatic Cloud"))
   headText.appendChild(el("div", { class: "cc-head-meta" },
     "v" + window.betterncm.chromaticCloudVersion + " · 插件管理"))
   head.appendChild(headText)
   const headActions = el("div", { class: "cc-head-actions" })
-  zoomOutBtn = el("button", { class: "cc-zoom-btn", "aria-label": "缩小面板" }, "−")
-  zoomOutBtn.title = "缩小面板"
-  zoomOutBtn.onclick = () => stepZoom(-1)
-  zoomLabel = el("button", { class: "cc-zoom-val", title: "点击恢复 100%" }, "100%")
-  zoomLabel.onclick = () => { panelZoom = 1; saveZoom(); applyZoom() }
-  zoomInBtn = el("button", { class: "cc-zoom-btn", "aria-label": "放大面板" }, "+")
-  zoomInBtn.title = "放大面板"
-  zoomInBtn.onclick = () => stepZoom(1)
-  headActions.appendChild(zoomOutBtn)
-  headActions.appendChild(zoomLabel)
-  headActions.appendChild(zoomInBtn)
+  sizeBtn = el("button", { class: "cc-win-val" }, "420 × 560")
+  sizeBtn.title = "点击恢复默认尺寸"
+  sizeBtn.onclick = resetRect
+  maxBtn = el("button", { class: "cc-win-btn", "aria-label": "最大化" }, "□")
+  maxBtn.onclick = () => setMaximized(!restoreRect)
+  headActions.appendChild(sizeBtn)
+  headActions.appendChild(maxBtn)
   head.appendChild(headActions)
   const close = el("button", { class: "cc-close", "aria-label": "关闭" }, "×")
   close.onclick = () => panel.classList.remove("cc-open")
   head.appendChild(close)
+  head.addEventListener("mousedown", e => beginDrag(e, "move", ""))
+  head.addEventListener("dblclick", e => {
+    if (e.target.closest && e.target.closest("button")) return
+    setMaximized(!restoreRect)
+  })
   panel.appendChild(head)
+
+  for (const dir of ["n", "s", "e", "w", "nw", "ne", "sw", "se"]) {
+    const grip = el("div", { class: "cc-resize cc-resize-" + dir, "data-cc-dir": dir })
+    grip.addEventListener("mousedown", e => beginDrag(e, "resize", dir))
+    panel.appendChild(grip)
+  }
 
   const tabs = el("div", { class: "cc-tabs" })
   for (const [key, text] of [["plugins", "已安装插件"], ["sources", "插件源"]]) {
@@ -327,7 +450,7 @@ plugin.onLoad(function () {
 
   body = el("div", { class: "cc-body" })
   panel.appendChild(body)
-  applyZoom()
+  applyRect()
 
   const foot = el("div", { class: "cc-foot" })
   foot.appendChild(el("span", {}, "BetterNCM 兼容层 " + window.betterncm.version))
@@ -347,12 +470,19 @@ plugin.onLoad(function () {
   positionBadge()
   if (window.requestAnimationFrame) window.requestAnimationFrame(positionBadge)
   setTimeout(positionBadge, 400)
-  window.addEventListener("resize", positionBadge)
+  window.addEventListener("resize", onWindowResize)
   startVinylWatch()
 })
 
+function onWindowResize() {
+  positionBadge()
+  if (restoreRect) rect = { x: 8, y: 8, w: viewW() - 16, h: viewH() - 16 }
+  applyRect()
+}
+
 plugin.onUnload(function () {
-  window.removeEventListener("resize", positionBadge)
+  endDrag()
+  window.removeEventListener("resize", onWindowResize)
   stopVinylWatch()
   document.documentElement.removeAttribute("data-cc-badge-on")
   ;["--cc-badge-x", "--cc-badge-y", "--cc-badge-size"].forEach(k =>

@@ -19,8 +19,8 @@
 
 | 发行形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 安装版 | `ChromaticCloud-v0.4.2-Setup.exe` | 安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
-| 便携版 | `ChromaticCloud-v0.4.2-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat`（或直接双击 `chromatic-launcher.exe`）即可 |
+| 安装版 | `ChromaticCloud-v0.4.3-Setup.exe` | 安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
+| 便携版 | `ChromaticCloud-v0.4.3-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat`（或直接双击 `chromatic-launcher.exe`）即可 |
 
 ### 网易云音乐专用包（开箱即用）
 
@@ -75,7 +75,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 | 位置 | 做法 |
 | --- | --- |
 | 启动器（`launcher/chromatic_gui.c`） | Win32 GDI 自绘：近黑底、发丝线分组、唯一珍珠色主按钮、状态点（就绪 / 监视中 / 已停止）、Segoe UI Variable + Cascadia Mono；按钮与复选框全部 `BS_OWNERDRAW`，按 `GetDpiForWindow` 全量 DPI 缩放，深色标题栏，支持 Tab 键切换焦点 |
-| 插件管理面板（`cc-core`） | 420px 圆角毛玻璃面板、分段式标签、扁平行列表（每行一盏取自 logo 的状态灯，颜色按插件 slug 固定分配）、ghost / quiet / danger 三档按钮、自绘滑块与复选框、键盘焦点环 |
+| 插件管理面板（`cc-core`） | 默认 420 × 560 的圆角毛玻璃窗口式面板，可像 Windows 窗口一样拖动标题栏移动、拖动四边/四角自由拉伸尺寸（内容按容器宽度重新排版、字号不变，壁纸画廊自动增加列数）、双击标题栏或点最大化按钮铺满客户端、点尺寸读数恢复默认尺寸，位置与尺寸本地持久化；分段式标签、扁平行列表（每行一盏取自 logo 的状态灯，颜色按插件 slug 固定分配）、ghost / quiet / danger 三档按钮、自绘滑块与复选框、键盘焦点环 |
 | 插件设置界面（`cc-skin` / `theme-tweak` / `ui-cleaner`） | 复用 cc-core 的 `.cc-skin-*` 组件与同一套 token；`cc-skin` 按「背景 / Wallpaper Engine / 播放栏 / 侧栏与搜索框 / 歌词页」分组，`theme-tweak` 改为 6 个色板按钮 + 侧栏毛玻璃滑块 |
 
 约定：颜色只表示状态与身份，不做装饰；不使用卡片嵌套、蓝紫渐变与 emoji 图标。

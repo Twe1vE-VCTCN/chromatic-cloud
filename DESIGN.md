@@ -118,6 +118,7 @@ Radii are deliberately unequal: a panel is not a control is not a pill.
 - Never use a blue-to-purple gradient, a coloured icon tile per row, or an emoji as an icon.
 - Never use more than one pearl capsule on a surface.
 - Never put text smaller than 12px on a filled surface.
+- Never use CSS `zoom` to enlarge the in-client panel: stretch its width/height like a Win32 window so content reflows at a constant type scale.
 
 ## 8. Compatibility
 
