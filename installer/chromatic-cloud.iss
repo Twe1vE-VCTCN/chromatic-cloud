@@ -1,9 +1,9 @@
 ﻿; Chromatic Cloud installer (Inno Setup 6)
-; Build: ISCC.exe /DMyAppVersion=0.4.3 installer\chromatic-cloud.iss
-; Or run: python scripts\package-release.py 0.4.3
+; Build: ISCC.exe /DMyAppVersion=0.4.4 installer\chromatic-cloud.iss
+; Or run: python scripts\package-release.py 0.4.4
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.4.3"
+  #define MyAppVersion "0.4.4"
 #endif
 
 #define MyAppName "Chromatic Cloud"
@@ -48,6 +48,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\dist\chromatic-cloud\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "config.ini"
+Source: "..\dist\chromatic-cloud\compat-patches\*"; DestDir: "{userappdata}\..\..\.chromatic\cloudmusic.exe\compat-patches"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\DESIGN.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion

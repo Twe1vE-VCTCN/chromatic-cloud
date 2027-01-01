@@ -290,6 +290,44 @@ static void load_config(void) {
     fclose(fp);
 }
 
+/* One-click mode has no GUI controls; read args/watch/poll from config.ini. */
+static void read_one_click_options(wchar_t *args, size_t args_sz,
+                                   BOOL *watch, int *poll_ms) {
+    wchar_t path[MAX_PATH];
+    loader_get_exe_dir(path, MAX_PATH);
+    wcscat_s(path, MAX_PATH, L"\\config.ini");
+    FILE *fp = _wfopen(path, L"r");
+    if (!fp) return;
+    char line[4096];
+    while (fgets(line, sizeof(line), fp)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        char *eq = strchr(p, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char *val = eq + 1;
+        char *end = val + strlen(val);
+        while (end > val && (end[-1] == ' ' || end[-1] == '\t' ||
+                             end[-1] == '\r' || end[-1] == '\n')) end--;
+        *end = '\0';
+        if (strlen(val) >= 2 && val[0] == '"' && end[-1] == '"') {
+            end[-1] = '\0';
+            memmove(val, val + 1, strlen(val));
+        }
+        if (_stricmp(p, "args") == 0) {
+            wchar_t w[2048];
+            utf8_to_wide_buf(val, w, 2048);
+            wcsncpy_s(args, args_sz, w, _TRUNCATE);
+        } else if (_stricmp(p, "watch_children") == 0) {
+            *watch = atoi(val) ? TRUE : FALSE;
+        } else if (_stricmp(p, "poll_ms") == 0) {
+            int n = atoi(val);
+            if (n >= 5 && n <= 500) *poll_ms = n;
+        }
+    }
+    fclose(fp);
+}
+
 static void save_config(void) {
     wchar_t path[MAX_PATH];
     loader_get_exe_dir(path, MAX_PATH);
@@ -607,6 +645,7 @@ static int one_click_run(HINSTANCE hInst, int nCmdShow) {
     cfg->watch = 1;
     cfg->poll_ms = 15;
     cfg->attach_pid = running_pid;
+    read_one_click_options(cfg->args, 2048, &cfg->watch, &cfg->poll_ms);
 
     start_worker(cfg);
     /* 窗口保持隐藏；worker 结束时 WM_APP_STATE 会 PostQuitMessage 退出进程 */

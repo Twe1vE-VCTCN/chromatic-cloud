@@ -4,7 +4,7 @@
 // resources into the NetEase Cloud Music main document.
 import { chrome, fs, infra } from "chromatic"
 
-const CHROMATIC_CLOUD_VERSION = "0.3.0"
+const CHROMATIC_CLOUD_VERSION = "0.4.4"
 const BETTERNCM_COMPAT_VERSION = "1.3.4"
 
 // Plugin market source list from BetterNCM 1.3.4 (commit e89db61, "换源").
@@ -46,7 +46,56 @@ const RUNTIME_BOOTSTRAP = String.raw`
   var apiBase = meta.apiBase || "";
   var apiKey = meta.apiKey || "";
   var bnmVersion = meta.bnmVersion || "1.3.4";
-  var ccVersion = meta.version || "0.3.0";
+  var ccVersion = meta.version || "0.4.4";
+
+  // CEF 72 (Chromium 72) lacks these ES2022 helpers used by some plugins.
+  if (typeof window.structuredClone !== "function") {
+    window.structuredClone = function (value) {
+      function clone(v, memo) {
+        if (v === null || typeof v !== "object") return v;
+        if (memo.has(v)) return memo.get(v);
+        if (v instanceof Date) return new Date(v.getTime());
+        if (v instanceof RegExp) return new RegExp(v.source, v.flags);
+        if (v instanceof ArrayBuffer) return v.slice(0);
+        if (typeof DataView !== "undefined" && v instanceof DataView) {
+          return new DataView(v.buffer.slice(0), v.byteOffset, v.byteLength);
+        }
+        if (ArrayBuffer.isView(v)) {
+          return new v.constructor(v.buffer.slice(0), v.byteOffset, v.length);
+        }
+        if (v instanceof Map) {
+          var m = new Map();
+          memo.set(v, m);
+          v.forEach(function (val, key) { m.set(clone(key, memo), clone(val, memo)); });
+          return m;
+        }
+        if (v instanceof Set) {
+          var s = new Set();
+          memo.set(v, s);
+          v.forEach(function (val) { s.add(clone(val, memo)); });
+          return s;
+        }
+        var out = Array.isArray(v) ? [] : Object.create(Object.getPrototypeOf(v) || null);
+        memo.set(v, out);
+        var keys = Object.keys(v);
+        for (var i = 0; i < keys.length; i++) out[keys[i]] = clone(v[keys[i]], memo);
+        return out;
+      }
+      return clone(value, new Map());
+    };
+  }
+  if (!Object.hasOwn) {
+    Object.hasOwn = function (obj, prop) {
+      return Object.prototype.hasOwnProperty.call(obj, prop);
+    };
+  }
+  if (!Array.prototype.at) {
+    Array.prototype.at = function (index) {
+      var i = Math.trunc(Number(index) || 0);
+      if (i < 0) i += this.length;
+      return i < 0 || i >= this.length ? undefined : this[i];
+    };
+  }
 
   var onLoadFns = [];
   var onAllFns = [];

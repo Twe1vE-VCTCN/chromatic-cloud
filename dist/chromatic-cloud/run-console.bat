@@ -7,6 +7,7 @@ if not exist "%SCRIPTS%" mkdir "%SCRIPTS%"
 copy /Y "%~dp0scripts\*.js" "%SCRIPTS%\" >nul 2>&1
 if exist "%~dp0plugins\" xcopy /E /I /Y "%~dp0plugins\*" "%DATA%\plugins\" >nul 2>&1
 if exist "%~dp0packages\" xcopy /E /I /Y "%~dp0packages\*" "%DATA%\packages\" >nul 2>&1
+if exist "%~dp0compat-patches\" xcopy /E /I /Y "%~dp0compat-patches\*" "%DATA%\compat-patches\" >nul 2>&1
 if exist "%~dp0symbols.json" copy /Y "%~dp0symbols.json" "%DATA%\symbols.json" >nul 2>&1
 set "TARGET="
 if exist "%~dp0config.ini" (
@@ -15,7 +16,7 @@ if exist "%~dp0config.ini" (
   )
 )
 if not defined TARGET (
-  echo [chromatic] 未在 config.ini 中找到 target，请先运行 run.bat 并在界面中选择 cloudmusic.exe
+  echo [chromatic] 未在 config.ini 中找到 target，请先运行 run.bat 让一键启动器自动定位，或在 --gui 界面中选择 cloudmusic.exe
   pause
   exit /b 1
 )
