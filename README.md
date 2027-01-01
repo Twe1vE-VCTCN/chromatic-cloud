@@ -19,8 +19,8 @@
 
 | 发行形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 安装版 | `ChromaticCloud-v0.4.1-Setup.exe` | 安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
-| 便携版 | `ChromaticCloud-v0.4.1-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat`（或直接双击 `chromatic-launcher.exe`）即可 |
+| 安装版 | `ChromaticCloud-v0.4.2-Setup.exe` | 安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
+| 便携版 | `ChromaticCloud-v0.4.2-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat`（或直接双击 `chromatic-launcher.exe`）即可 |
 
 ### 网易云音乐专用包（开箱即用）
 
@@ -113,7 +113,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 - **插件加载方式**：宿主把 runtime、loader 与包装后的插件 CSS/JS 写入 `plugins_runtime/`，由本地 HTTP 桥注册静态挂载（`api.json` 中的 `static` 字段）；`BlinkParseHTMLManipulator` 只回传 `<script src=".../__cc_loader.js">` 一个标签，并在主文档 CSP 的 `script-src` 中放行当前 HTTP origin（网易云默认白名单不含 `127.0.0.1` 随机端口）。外部 loader 依次加载 `__cc_host.json`、runtime 与各插件资源，全部执行完毕后调用 `window.__ccRuntimeStart()` 触发 `onLoad` / `onAllPluginsLoaded`。这样避免大段内联 HTML 经 IPC 回传导致主进程 `__fastfail`（`0xC0000409`），同时保留每个插件独立的 `plugin` 作用域。
 - **内置插件**：
   - `cc-core`：圆形 Chromatic Cloud 图标（使用项目 logo 资源 `plugins/cc-core/logo.png`：从 `assets/icon.png` 裁出云朵主体、去白底并居中放大到圆内最大，经 `fs.mountFile` 挂载，按 `.cmd-icon-logo` 真实位置对齐并覆盖原生红色 logo），同时将 `#topArea .cmd-icon-title` 内的「网易云音乐」SVG 字标通过 CSS 伪元素替换为 `Chromatic Cloud` 文字；含插件管理面板（已安装插件、设置入口、本次会话停用、BetterNCM 1.3.4 插件源列表）；
-  - `cc-skin`：自定义换肤，使用本地图片或视频作为主内容区背景，可调节模糊、暗化、不透明度、填充方式与视频静音循环；播放栏采用悬浮圆角亚克力毛玻璃（参考 mayflyTheme 的半透明磨砂质感，可调模糊度与底色通透度）；左侧导航栏、顶部搜索框、听歌识曲按钮与后退按钮同样采用磨砂玻璃，不透明度由 `navAlpha` 控制（默认 0.42，设置面板提供「侧栏/搜索框不透明度」滑块 10%–95% 实时调节），并关闭侧栏/搜索框图标自带的 `backdrop-filter` 以避免嵌套模糊出现浅色方块；播放详情页（黑胶/歌词页）同样透出壁纸，以 `#VINYL_COVER_ELEMENT_ID` 的磨砂暗角遮罩与歌词文字阴影保证可读性，并独立调节「歌词页模糊 / 歌词页底色」；设置保存在 `betterncm_config.json`，重启自动恢复；支持一键扫描 Wallpaper Engine 创意工坊壁纸：自动探测各磁盘 Steam 库（常见路径 + `steamapps/libraryfolders.vdf` 交叉盘符），逐项解析 `workshop/content/431960` 下的 `project.json` 生成缩略图画廊，点选即设为网易云背景（视频自动静音循环；场景/网页类标记为不支持），自定义安装可粘贴工坊目录后手动扫描，扫描结果本地缓存，下次打开面板即时显示；
+  - `cc-skin`：自定义换肤，使用本地图片或视频作为主内容区背景，可调节模糊、暗化、不透明度、填充方式与视频静音循环；播放栏采用悬浮圆角亚克力毛玻璃（参考 mayflyTheme 的半透明磨砂质感，可调模糊度与底色通透度）；左侧导航栏、顶部搜索框、听歌识曲按钮与后退按钮同样采用磨砂玻璃，不透明度由 `navAlpha` 控制（默认 0.42，设置面板提供「侧栏/搜索框不透明度」滑块 10%–95% 实时调节），并关闭侧栏/搜索框图标自带的 `backdrop-filter` 以避免嵌套模糊出现浅色方块；播放详情页（黑胶/歌词页）同样透出壁纸，以 `#VINYL_COVER_ELEMENT_ID` 的磨砂暗角遮罩与歌词文字阴影保证可读性，并独立调节「歌词页模糊 / 歌词页底色」；设置保存在 `betterncm_config.json`，重启自动恢复；支持一键扫描 Wallpaper Engine 创意工坊壁纸：自动探测各磁盘 Steam 库（常见路径 + `steamapps/libraryfolders.vdf` 交叉盘符），逐项解析 `workshop/content/431960` 下的 `project.json` 生成缩略图画廊，点选即设为网易云背景（视频自动静音循环；场景/网页类标记为不支持），「只看可用」一键筛掉不可直接使用的壁纸，自定义安装可粘贴工坊目录后手动扫描，扫描结果本地缓存，下次打开面板即时显示；
   - `ui-cleaner`：隐藏客户端更新提示与推广横幅，不改动付费/版权内容，可在设置中开关；
   - `theme-tweak`：自定义圆形角标/面板强调色与侧栏毛玻璃强度，设置面板提供 6 个色板（天青 / 薄荷 / 丁香 / 琥珀 / 玫瑰 / 珍珠）与「侧栏毛玻璃」滑块，演示 `plugin.onConfig`；
   - `hello-cloud.plugin`（`packages/`）：示例 `.plugin` 包，按 `Ctrl+Alt+C` 显示已加载插件数。

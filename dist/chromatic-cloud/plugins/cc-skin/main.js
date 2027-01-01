@@ -40,7 +40,15 @@ let statusListeners = []
 const WE_APP_ID = "431960"
 const WE_LIST_KEY = "cc-skin.we.list"
 const WE_ROOTS_KEY = "cc-skin.we.roots"
+const WE_FILTER_KEY = "cc-skin.we.onlySupported"
 const weMountCache = new Map()
+let weOnlySupported = (() => {
+  try { return localStorage.getItem(WE_FILTER_KEY) === "1" } catch (e) { return false }
+})()
+function weSaveOnlySupported(v) {
+  weOnlySupported = !!v
+  try { localStorage.setItem(WE_FILTER_KEY, v ? "1" : "0") } catch (e) {}
+}
 
 function cloneDefaults() {
   return Object.assign({}, CC_SKIN_DEFAULTS)
@@ -685,13 +693,26 @@ function buildSettings(container) {
 
   // Wallpaper Engine workshop gallery: scan once, cached in localStorage,
   // click a card to use that wallpaper as the background.
+  const weFilterBtn = el("button", { class: "cc-btn cc-we-filter" }, "只看可用")
+  weFilterBtn.title = "一键隐藏场景/网页等不能直接用作背景的壁纸"
+  weFilterBtn.onclick = () => {
+    weSaveOnlySupported(!weOnlySupported)
+    weRenderGrid()
+  }
   const weGrid = el("div", { class: "cc-we-grid" })
-  const weRenderGrid = async () => {
-    const list = weLoadList()
+  const weRenderGrid = () => {
+    const all = weLoadList()
+    const list = weOnlySupported ? all.filter(x => x.supported && x.media) : all
+    const usable = all.filter(x => x.supported && x.media).length
+    weFilterBtn.textContent = weOnlySupported
+      ? "显示全部 (" + all.length + ")"
+      : "只看可用 (" + usable + ")"
+    weFilterBtn.classList.toggle("cc-on", weOnlySupported)
     weGrid.innerHTML = ""
     if (!list.length) {
       weGrid.appendChild(el("div", { class: "cc-skin-note" },
-        "尚未扫描：点击「扫描壁纸」自动探测各磁盘的 Steam 创意工坊；自定义安装可粘贴 …\\steamapps\\workshop\\content\\431960 后再扫描。"))
+        all.length ? "没有可用壁纸：当前列表里都是场景/网页类，点击「显示全部」即可查看。"
+          : "尚未扫描：点击「扫描壁纸」自动探测各磁盘的 Steam 创意工坊；自定义安装可粘贴 …\\steamapps\\workshop\\content\\431960 后再扫描。"))
       return
     }
     for (const item of list) {
@@ -751,6 +772,7 @@ function buildSettings(container) {
       })
   }
   weRow.appendChild(weInput)
+  weRow.appendChild(weFilterBtn)
   weRow.appendChild(weBtn)
 
   box.appendChild(group("Wallpaper Engine"))

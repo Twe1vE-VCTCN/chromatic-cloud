@@ -500,3 +500,8 @@ body[data-cc-skin-on="1"] [class*="VinylPageBarWrapper_"] {
   font-size: 11px;
   color: var(--cc-ink-3, rgba(243, 245, 248, 0.42));
 }
+.cc-we-filter.cc-on {
+  border-color: var(--cc-pearl, #f3f5f8);
+  color: var(--cc-ink, #f3f5f8);
+  background: rgba(255, 255, 255, 0.08);
+}

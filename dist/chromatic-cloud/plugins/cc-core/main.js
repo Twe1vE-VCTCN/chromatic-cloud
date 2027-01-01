@@ -13,6 +13,47 @@ let body = null
 let currentTab = "plugins"
 let activeConfig = null
 
+// Panel zoom (applies to every settings page, including cc-skin).
+// CEF 72 supports CSS zoom; keep it on the scrollable body and widen the
+// panel shell in step so the head/close button stay at a constant size.
+const ZOOM_KEY = "cc-panel-zoom"
+const ZOOM_STEPS = [1, 1.25, 1.5, 1.75, 2]
+let panelZoom = 1
+let zoomLabel = null
+let zoomOutBtn = null
+let zoomInBtn = null
+
+function loadZoom() {
+  try {
+    const v = Number(localStorage.getItem(ZOOM_KEY))
+    if (v >= ZOOM_STEPS[0] && v <= ZOOM_STEPS[ZOOM_STEPS.length - 1]) panelZoom = v
+  } catch (e) {}
+}
+
+function saveZoom() {
+  try { localStorage.setItem(ZOOM_KEY, String(panelZoom)) } catch (e) {}
+}
+
+function applyZoom() {
+  if (!panel || !body) return
+  panel.style.setProperty("--cc-panel-zoom", String(panelZoom))
+  if (zoomLabel) zoomLabel.textContent = Math.round(panelZoom * 100) + "%"
+  if (zoomOutBtn) zoomOutBtn.disabled = panelZoom <= ZOOM_STEPS[0]
+  if (zoomInBtn) zoomInBtn.disabled = panelZoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]
+}
+
+function stepZoom(delta) {
+  let idx = 0
+  for (let i = 0; i < ZOOM_STEPS.length; i++) {
+    if (Math.abs(ZOOM_STEPS[i] - panelZoom) < 0.001) { idx = i; break }
+    if (ZOOM_STEPS[i] < panelZoom) idx = i
+  }
+  const next = Math.max(0, Math.min(ZOOM_STEPS.length - 1, idx + delta))
+  panelZoom = ZOOM_STEPS[next]
+  saveZoom()
+  applyZoom()
+}
+
 // The badge floats above the stock logo in the sidebar. While the vinyl /
 // lyrics detail page is on screen that sidebar is gone and the detail page's
 // own back/dropdown button sits in the same corner, so the badge must get out
@@ -245,6 +286,7 @@ function applyLogo() {
 plugin.onLoad(function () {
   if (document.querySelector("[data-cc-badge]")) return
 
+  loadZoom()
   badge = el("div", { "data-cc-badge": "1", role: "button", "aria-label": "Chromatic Cloud 插件管理" })
   badge.title = "Chromatic Cloud · 点击打开插件管理面板"
   document.documentElement.setAttribute("data-cc-badge-on", "1")
@@ -257,6 +299,19 @@ plugin.onLoad(function () {
   headText.appendChild(el("div", { class: "cc-head-meta" },
     "v" + window.betterncm.chromaticCloudVersion + " · 插件管理"))
   head.appendChild(headText)
+  const headActions = el("div", { class: "cc-head-actions" })
+  zoomOutBtn = el("button", { class: "cc-zoom-btn", "aria-label": "缩小面板" }, "−")
+  zoomOutBtn.title = "缩小面板"
+  zoomOutBtn.onclick = () => stepZoom(-1)
+  zoomLabel = el("button", { class: "cc-zoom-val", title: "点击恢复 100%" }, "100%")
+  zoomLabel.onclick = () => { panelZoom = 1; saveZoom(); applyZoom() }
+  zoomInBtn = el("button", { class: "cc-zoom-btn", "aria-label": "放大面板" }, "+")
+  zoomInBtn.title = "放大面板"
+  zoomInBtn.onclick = () => stepZoom(1)
+  headActions.appendChild(zoomOutBtn)
+  headActions.appendChild(zoomLabel)
+  headActions.appendChild(zoomInBtn)
+  head.appendChild(headActions)
   const close = el("button", { class: "cc-close", "aria-label": "关闭" }, "×")
   close.onclick = () => panel.classList.remove("cc-open")
   head.appendChild(close)
@@ -272,6 +327,7 @@ plugin.onLoad(function () {
 
   body = el("div", { class: "cc-body" })
   panel.appendChild(body)
+  applyZoom()
 
   const foot = el("div", { class: "cc-foot" })
   foot.appendChild(el("span", {}, "BetterNCM 兼容层 " + window.betterncm.version))

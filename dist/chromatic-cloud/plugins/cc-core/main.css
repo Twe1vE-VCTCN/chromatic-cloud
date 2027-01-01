@@ -97,7 +97,7 @@
   position: fixed;
   left: 16px;
   top: 52px;
-  width: 420px;
+  width: calc(420px * var(--cc-panel-zoom, 1));
   max-height: 72vh;
   display: none;
   flex-direction: column;
@@ -158,6 +158,43 @@
   color: var(--cc-ink);
 }
 
+/* Zoom controls in the head: scale every settings page body in step with
+   the panel width, while the head itself stays a constant size. */
+[data-cc-panel] .cc-head-actions {
+  display: flex;
+  align-items: center;
+  margin-right: 8px;
+  padding: 2px;
+  border: 1px solid var(--cc-hairline);
+  border-radius: 999px;
+  background: var(--cc-well);
+}
+[data-cc-panel] .cc-zoom-btn,
+[data-cc-panel] .cc-zoom-val {
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cc-ink-2);
+  font: 13px/1 var(--cc-ui);
+  cursor: pointer;
+}
+[data-cc-panel] .cc-zoom-val {
+  min-width: 42px;
+  font: 11px/1 var(--cc-mono);
+  color: var(--cc-ink-3);
+}
+[data-cc-panel] .cc-zoom-btn:hover:not(:disabled),
+[data-cc-panel] .cc-zoom-val:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--cc-ink);
+}
+[data-cc-panel] .cc-zoom-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
 /* ---------- Segmented tabs ---------- */
 [data-cc-panel] .cc-tabs {
   display: flex;
@@ -191,6 +228,7 @@
   min-height: 0;
   padding: 0 16px 8px;
   overflow-y: auto;
+  zoom: var(--cc-panel-zoom, 1);
 }
 [data-cc-panel] .cc-body::-webkit-scrollbar { width: 8px; }
 [data-cc-panel] .cc-body::-webkit-scrollbar-thumb {
