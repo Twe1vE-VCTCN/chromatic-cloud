@@ -1,0 +1,21 @@
+{
+  "manifest_version": 1,
+  "name": "Ark Theme",
+  "slug": "ark-theme",
+  "version": "0.2.11",
+  "author": "MicroBlock",
+  "description": "类 Ark 主题 | 支持亮/暗色主题 | 完美支持 BGEnhanced | 在 StyleSnippet 内修改多项设置 [Chromatic Cloud compat build: compiles theme.less via window.less (StyleSnippet), StyleSnippet editor API not required]",
+  "betterncm_version": "^1.0.0",
+  "preview": "preview.webp",
+  "type": "theme",
+  "requirements": [
+    "StyleSnippet"
+  ],
+  "injects": {
+    "Main": [
+      {
+        "file": "theme.js"
+      }
+    ]
+  }
+}

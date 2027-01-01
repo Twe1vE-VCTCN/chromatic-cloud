@@ -47,24 +47,40 @@
 | `audioplayer.*` 实时事件（进度 / 播放状态） | 依赖 `currentTimestamp` / `state` 的歌词同步类插件 | 歌曲元数据（id / 歌名 / 歌手）已可获取；实时进度在该客户端环境不经过 `channel.registerCall` 分发 |
 | CSP `blob:` Worker | Apple Music-like lyrics 2.0 Beta（动态歌词） | 页面 CSP 未放行 `blob:` worker，AMLL 降级为主线程歌词 |
 
+## 第三轮：失败插件逐个处置（2027-01-01）
+
+对 7 个「失败」插件逐个下载源码分析 + 真机探针验证（三次探针：音量 DOM 采样、`window.less` 编译实测、补丁注入验证），处置结果：
+
+| 插件 | 处置 | 根因与方案 |
+| --- | --- | --- |
+| Material You | **换官方 v3 fork** | 插件库已收录 `MaterialYouThemeNCMv3` v1.0.8（`ncm3-compatible`，全量表中即通过项），真机验证正常注入 |
+| Ark Theme | **补丁版**（`compat-patches/ArkTheme.plugin`） | 根因：`StyleSnippet.addExternalSnippet` 是其 React 编辑器组件渲染时才赋值的闭包属性，本宿主 cc-core 面板不渲染它；另 RNP 设置项 `.rnp-checkbox` 不存在每秒抛 `addEventListener of undefined`。发现 StyleSnippet 包内自带 Less 4.1.3 编译器并挂到 `window.less`，补丁版直接 `window.less.render(theme.less)` 编译注入（真机实测 17.8KB → 688KB CSS 成功上屏），不再依赖编辑器 API |
+| LyricBarBlur | **补丁版**（`compat-patches/LyricBarBlur.plugin`） | 根因：`localStorage.getItem("refined-now-playing-font-family")` 为 null（真机确认 RNP 不写该 key）直接 `.replace`。补丁一行兜底 `(... || "")`，验证轮全程零报错 |
+| ActionEnhancement | **补丁版**（`compat-patches/ActionEnhancement.plugin`） | 根因：v2 音量元素 `.j-vol/.cmd-icon-volume` 已移除。真机探针发现 **3.1.46 原生已支持音量控件滚轮调音量**（无补丁时 `VolumnSlider_*` 滑块随滚轮 1→0.97→1），核心功能无需移植；补丁版只保留右键分享按钮复制歌曲 ID（加 null 防护），避免双重调节 |
+| What's The Volume Percentage Now? | **补丁版**（`compat-patches/Whats-The-Volume-Percentage-Now.plugin`） | 根因：等待 v2 播放条 `.m-player` 超时。补丁版 hover `.cmd-icon-Volume3` 时图标原位显示百分比，数值实时读 v3 音量弹层 `VolumnSlider_* input[type=range]` 的 `aria-valuetext`（真机验证 `.cc-vol-percent` 挂载成功） |
+| BeatSaver | **不修** | 全部功能绑定 v2 歌单 DOM（`.g-mn.one`、`.td.col.title`），v3 无对应物，防崩后无任何功能 |
+| CppLyrics | **不修（原生类）** | 桌面歌词窗口由 5.6MB `bncm-plugin.dll` 渲染，JS 侧只喂数据（`currentLyrics` 由原生回调链产生）；本宿主不加载第三方原生 DLL（与 TaskBarLyrics 同类） |
+
+补丁版源码与说明见 `compat-patches/README.md`。**最终计数：通过 70 / 部分可用 8 / 失败 2（BeatSaver、CppLyrics，均为结构性不可修复）/ 崩溃 1 / 原生不支持 2。**
+
 ## 插件与客户端版本不兼容（非宿主问题）
 
-| 插件 | 现象 |
-| --- | --- |
-| Material You (`MaterialYouTheme`) | 依赖 NCM v2 的 `#main-player` / `#pri-skin-gride` / `#skin_default`，3.1.46 已移除 |
-| BeatSaver (`beat-saver`) | `onAllPluginsLoaded` 中 `MutationObserver.observe(null)`，选择器不存在 |
-| What's The Volume Percentage Now? | `No spk element found` |
-| ActionEnhancement | `Cannot set property 'onmousewheel' of null` |
-| LyricBarBlur | `Cannot read property 'replace' of null`（依赖的 LyricBar 加载正常） |
-| CppLyrics | `currentLyrics is not defined` |
-| Play with Bilibili MV (`play-with-bilibili`) | **启用后播放器渲染进程崩溃退出**（内嵌 B 站 iframe），不建议安装 |
+| 插件 | 现象 | 处置 |
+| --- | --- | --- |
+| Material You (`MaterialYouTheme`) | 依赖 NCM v2 的 `#main-player` / `#pri-skin-gride` / `#skin_default`，3.1.46 已移除 | 改用官方 `MaterialYouThemeNCMv3` fork |
+| BeatSaver (`beat-saver`) | `onAllPluginsLoaded` 中 `MutationObserver.observe(null)`，选择器不存在 | 不修（v2 歌单 DOM 专用） |
+| What's The Volume Percentage Now? | `No spk element found` | 补丁版见 `compat-patches/` |
+| ActionEnhancement | `Cannot set property 'onmousewheel' of null`（v3 原生已内置音量滚轮） | 补丁版见 `compat-patches/` |
+| LyricBarBlur | `Cannot read property 'replace' of null`（依赖的 LyricBar 加载正常） | 补丁版见 `compat-patches/` |
+| CppLyrics | `currentLyrics is not defined`；窗口渲染在原生 DLL | 不修（原生类） |
+| Play with Bilibili MV (`play-with-bilibili`) | **启用后播放器渲染进程崩溃退出**（内嵌 B 站 iframe），不建议安装 | — |
 
 ## 全量结果（88 个）
 
 | 插件 | 版本 | slug | 依赖 | 结果 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | 6K Labs | 1.1.1 | `6k-labs` | InfLinkrs | 部分可用 | JS 层无报错（需依赖 InfLink-rs）；原生 6k-labs-native.dll 未加载，原生回调功能不可用 |
-| ActionEnhancement | 0.1.9 | `actionenhancement` | — | 失败 | 运行时 `Cannot set property 'onmousewheel' of null`（依赖 NCM 旧 DOM） |
+| ActionEnhancement | 0.1.9 | `actionenhancement` | — | 失败 | 运行时 `Cannot set property 'onmousewheel' of null`（依赖 NCM 旧 DOM）；v3 原生已内置音量滚轮，补丁版见 `compat-patches/` |
 | Apple Music-like lyrics 2.0 Beta | 0.0.4 | `Apple-Musiclike-lyrics-2-0-Beta` | — | 部分可用 | `findApiFunction("getPlaying")` 已补齐、加载无报错；动态歌词 Worker 被 CSP 拦截（`blob:`），歌词降级主线程 |
 | AppleNowPlaying | 0.6.0 | `AppleNowPlaying` | — | 通过 | — |
 | BGEnhanced | 0.3.8 | `bgenhanced` | — | 通过 | — |
@@ -88,7 +104,7 @@
 | LiveSongPlayer | 0.1.7 | `livesongplayer` | — | 通过 | — |
 | LogCleaner | 0.0.7 | `logcleaner` | — | 通过 | `app.exec` 已实现（日志清理命令为分离式隐藏窗口执行） |
 | LyricBar | 0.3.6 | `LyricBar` | RefinedNowPlaying | 通过 | — |
-| LyricBarBlur | 1.0.3 | `LyricBarBlur` | LyricBar | 失败 | 运行时 `Cannot read property 'replace' of null` |
+| LyricBarBlur | 1.0.3 | `LyricBarBlur` | LyricBar | 失败 | 运行时 `Cannot read property 'replace' of null`；补丁版（localStorage 兜底）见 `compat-patches/` |
 | LyricBarNext | 1.3.0 | `LyricBarNext` | — | 通过 | — |
 | LyricsIsland | 1.0.1 | `LyricsIsland` | liblyric | 通过 | `getPlayingSong` 与 `legacyNativeCmder` 兼容层均已补齐 |
 | MHY NotRelease | 1.3.5 | `MHYNotRelease` | — | 通过 | — |
@@ -122,7 +138,7 @@
 | ZoomNCM | 0.2.0 | `ZoomNCM` | — | 通过 | — |
 | AdvancedPlayBar | 1.3.0 | `advanced-playbar` | — | 通过 | — |
 | AMLL WS Connector | 0.1.4 | `amll-ws-connector` | InfLinkrs | 通过 | — |
-| Ark Theme | 0.2.11 | `ark-theme` | RefinedNowPlaying, StyleSnippet, light-dark-theme-switcher | 失败 | 依赖 StyleSnippet（`addExternalSnippet` 未注册）+ `addEventListener of undefined` |
+| Ark Theme | 0.2.11 | `ark-theme` | RefinedNowPlaying, StyleSnippet, light-dark-theme-switcher | 失败 | 依赖 StyleSnippet 编辑器 API（本宿主不渲染）；补丁版改用 `window.less` 编译注入，见 `compat-patches/` |
 | ArtistAllSongs | 0.2.0 | `artist-all-songs` | — | 通过 | — |
 | BeatSaver | 0.1.1 | `beat-saver` | — | 失败 | `onAllPluginsLoaded` 中 `MutationObserver.observe(null)`，选择器在 3.1.46 不存在 |
 | CppLyrics ⚠ 开发中 ⚠ | 0.0.8 | `cpplyrics` | — | 失败 | `currentLyrics is not defined`（依赖客户端/原生上下文变量） |
@@ -150,4 +166,4 @@
 | 天际屏桌面歌词 | 0.1.1 | `skyline-lyric` | — | 通过 | 启动无报错 |
 | TaskBarLyrics | 0.2.6 | `taskbar_lyrics_extension` | — | 部分可用 | JS 层无报错；原生 native.dll 未加载，桌面歌词窗口等原生功能不可用 |
 | VocaloidInfo | 2.0.2 | `vocaloid-info` | — | 通过 | — |
-| What's The Volume Percentage Now? | 0.1.0 | `what-is-the-volume-percentage-now` | — | 失败 | `No spk element found`（页面不存在该元素） |
+| What's The Volume Percentage Now? | 0.1.0 | `what-is-the-volume-percentage-now` | — | 失败 | `No spk element found`（页面不存在该元素）；补丁版（v3 音量弹层读值）见 `compat-patches/` |
