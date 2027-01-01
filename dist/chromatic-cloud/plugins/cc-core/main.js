@@ -125,12 +125,18 @@ function beginDrag(e, mode, dir) {
   e.preventDefault()
   e.stopPropagation()
   endDrag()
+  const pid = e.pointerId
+  const captureTarget = e.currentTarget
   const start = {
     mx: e.clientX, my: e.clientY,
     x: rect.x, y: rect.y, w: rect.w, h: rect.h
   }
   document.body.classList.add("cc-panel-drag")
+  try {
+    if (captureTarget && captureTarget.setPointerCapture) captureTarget.setPointerCapture(pid)
+  } catch (err) {}
   const onMove = ev => {
+    if (pid !== undefined && ev.pointerId !== pid) return
     const dx = ev.clientX - start.mx
     const dy = ev.clientY - start.my
     const W = viewW(), H = viewH()
@@ -155,18 +161,25 @@ function beginDrag(e, mode, dir) {
     }
     applyRect()
   }
-  const onUp = () => {
+  const onUp = ev => {
+    if (ev && pid !== undefined && ev.pointerId !== undefined && ev.pointerId !== pid) return
     endDrag()
     saveRect()
   }
   dragCleanup = () => {
-    document.removeEventListener("mousemove", onMove)
-    document.removeEventListener("mouseup", onUp)
+    document.removeEventListener("pointermove", onMove)
+    document.removeEventListener("pointerup", onUp)
+    document.removeEventListener("pointercancel", onUp)
     window.removeEventListener("blur", onUp)
+    try {
+      if (captureTarget && captureTarget.releasePointerCapture)
+        captureTarget.releasePointerCapture(pid)
+    } catch (err) {}
     document.body.classList.remove("cc-panel-drag")
   }
-  document.addEventListener("mousemove", onMove)
-  document.addEventListener("mouseup", onUp)
+  document.addEventListener("pointermove", onMove)
+  document.addEventListener("pointerup", onUp)
+  document.addEventListener("pointercancel", onUp)
   window.addEventListener("blur", onUp)
 }
 
@@ -313,14 +326,65 @@ function ccMakeInput(value, options) {
   return input
 }
 
-// BetterNCM 1.x hands plugins an onConfig(tools) object whose makeBtn/makeInput
-// return DOM nodes; the legacy Chromatic Cloud convention ({ container }) is
-// still supported because tools.container points at the same box.
+function ccMakeSelect(options, selected, onChange) {
+  // Tolerate both (options, selected, onChange) and (selected, options, onChange).
+  if (!(Array.isArray(options) || (options && typeof options === "object")) &&
+      (Array.isArray(selected) || (selected && typeof selected === "object"))) {
+    const tmp = options; options = selected; selected = tmp;
+  }
+  const sel = document.createElement("select")
+  sel.className = "cc-input cc-select"
+  const list = Array.isArray(options)
+    ? options.map(v => (v && typeof v === "object")
+        ? { value: v.value !== undefined ? v.value : v.key, label: v.label !== undefined ? v.label : v.name }
+        : { value: v, label: String(v) })
+    : Object.keys(options || {}).map(k => ({ value: k, label: options[k] }))
+  for (const item of list) {
+    const opt = document.createElement("option")
+    opt.value = item.value == null ? "" : String(item.value)
+    opt.textContent = item.label == null ? "" : String(item.label)
+    if (selected !== undefined && selected !== null &&
+        String(selected) === String(item.value)) opt.selected = true
+    sel.appendChild(opt)
+  }
+  if (typeof onChange === "function") sel.addEventListener("change", () => onChange(sel.value))
+  return sel
+}
+
+function ccMakeCheckbox(text, checked, onChange) {
+  if (text && typeof text === "object") {
+    const o = text
+    text = o.text !== undefined ? o.text : o.label
+    checked = o.checked !== undefined ? o.checked : o.value
+    onChange = o.onChange || o.onchange
+  }
+  const label = el("label", { class: "cc-check-row" })
+  const box = document.createElement("input")
+  box.type = "checkbox"
+  box.className = "cc-check"
+  if (checked) box.checked = true
+  if (typeof onChange === "function") box.addEventListener("change", () => onChange(box.checked))
+  label.appendChild(box)
+  label.appendChild(document.createTextNode(text == null ? "" : String(text)))
+  return label
+}
+
+function ccMakeText(text) {
+  return el("div", { class: "cc-note" }, text == null ? "" : String(text))
+}
+
+// BetterNCM 1.x hands plugins an onConfig(tools) object whose helpers return
+// DOM nodes; the legacy Chromatic Cloud convention ({ container }) is still
+// supported because tools.container points at the same box.
 function configTools(box) {
   return {
     container: box,
     makeBtn: ccMakeBtn,
-    makeInput: ccMakeInput
+    makeInput: ccMakeInput,
+    makeSelect: ccMakeSelect,
+    makeCheckbox: ccMakeCheckbox,
+    makeText: ccMakeText,
+    makeHint: ccMakeText
   }
 }
 
@@ -358,6 +422,23 @@ function renderSources() {
     r.appendChild(a)
     body.appendChild(r)
   }
+  const patchBox = el("div", { class: "cc-config" })
+  patchBox.appendChild(el("div", { class: "cc-config-name" }, "3.1.46 兼容补丁"))
+  patchBox.appendChild(el("div", { class: "cc-note" },
+    "随发行包附带 ArkTheme / LyricBarBlur / ActionEnhancement / Whats-The-Volume-Percentage-Now 四个补丁 .plugin。" +
+    "把需要的补丁放进 packages\\ 并移除同 slug 的原版包后重启即可（详见 compat-patches\\README.md）。"))
+  patchBox.appendChild(ccMakeBtn("打开补丁目录", () => {
+    window.betterncmFetch("/app/datapath").then(r => r.text()).then(dataPath => {
+      const base = String(dataPath || "").trim().replace(/[\\/]+$/, "")
+      if (!base) return
+      const patchDir = base + "\\compat-patches"
+      return window.betterncm.fs.exists(patchDir).then(exists => {
+        const target = exists ? patchDir : base
+        return window.betterncm.app.exec('explorer.exe "' + target + '"')
+      })
+    }).catch(() => {})
+  }, false))
+  body.appendChild(patchBox)
 }
 
 function renderSourcesOrPlugins() {
@@ -427,7 +508,7 @@ plugin.onLoad(function () {
   const close = el("button", { class: "cc-close", "aria-label": "关闭" }, "×")
   close.onclick = () => panel.classList.remove("cc-open")
   head.appendChild(close)
-  head.addEventListener("mousedown", e => beginDrag(e, "move", ""))
+  head.addEventListener("pointerdown", e => beginDrag(e, "move", ""))
   head.addEventListener("dblclick", e => {
     if (e.target.closest && e.target.closest("button")) return
     setMaximized(!restoreRect)
@@ -436,7 +517,7 @@ plugin.onLoad(function () {
 
   for (const dir of ["n", "s", "e", "w", "nw", "ne", "sw", "se"]) {
     const grip = el("div", { class: "cc-resize cc-resize-" + dir, "data-cc-dir": dir })
-    grip.addEventListener("mousedown", e => beginDrag(e, "resize", dir))
+    grip.addEventListener("pointerdown", e => beginDrag(e, "resize", dir))
     panel.appendChild(grip)
   }
 

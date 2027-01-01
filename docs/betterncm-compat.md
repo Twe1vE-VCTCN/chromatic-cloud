@@ -2,7 +2,7 @@
 
 > 数据来源：BetterNCM 官方源列表中的 `Enlysure` 源（`https://ncm.enlysure.com/plugins.json`，99 个插件，截至 2026-12-31），其中 88 个 `.plugin` 成功下载并逐个解析（11 个因网络中断未下载，见文末）。评估基于 Chromatic Cloud 0.3.0 的插件宿主（`dist/chromatic-cloud/scripts/00_plugin_host.js` 中的 `RUNTIME_BOOTSTRAP`）。
 >
-> **全量实机测试结果见 [`plugin-test-report.md`](plugin-test-report.md)**（2027-01-01，88 个 `.plugin` 分批实机加载：63 通过、8 部分可用、14 失败、1 致命崩溃、2 纯原生不支持）。本文档保留静态分析部分。
+> **全量实机测试结果见 [`plugin-test-report.md`](plugin-test-report.md)**（2027-01-01，88 个 `.plugin` 分批实机加载并经三轮宿主补齐与兼容补丁处置，最终 **70 通过、8 部分可用、2 失败、1 致命崩溃、2 纯原生不支持**）。本文档保留首轮静态分析与缺口分级；下文表格中标注的「失败」为当时评估快照，不代表最终状态。
 
 ## 方法与分级
 
@@ -34,19 +34,19 @@
 | Material You (`MaterialYouTheme`) | 失败（插件与客户端版本不兼容） | 实测网易云 3.1.46 不存在 `#main-player`、`#pri-skin-gride`、`#skin_default`（NCM v2 旧 DOM），插件在 `onLoad` 中 `MutationObserver.observe(null)` 抛错，与宿主触发时机无关；补宿主无法解决 |
 | BetterCloudSearch (`BetterCloudSearch`) | 部分通过（补齐后） | 补齐 `betterncm.app.getSucceededHijacks()`（返回 `[]`）后不再抛 TypeError，插件仅在控制台记录 hijack 未成功提示 |
 
-18 个实测插件里 13 个通过、1 个部分通过（BetterCloudSearch）、4 个失败；4 个失败全部指向宿主回调约定而非插件本身。
+18 个实测插件里 13 个通过、1 个部分通过（BetterCloudSearch）、4 个失败；4 个失败全部指向宿主回调约定而非插件本身。下表与 A 级表为**首轮评估当时的快照**，这 4 个缺口随后均已补齐，最终逐项结果以 `plugin-test-report.md` 为准。
 
 ## A 级：零改动可用（29 个）
 
 | 插件 | 标识 | ★ | 类型 | 依赖 | 实测 |
 | --- | --- | --- | --- | --- | --- |
-| Material You | `MaterialYouTheme` | 123 | theme | list-scroll-fix | 失败 |
-| BGEnhanced | `BGEnhanced` | 26 |  | — | 失败 |
-| MoTheme | `MoTheme` | 25 | theme | StylesheetLoader, light-dark-theme-switcher, list-scroll-fix | 失败 |
-| DowngradeOK | `DowngradeOK` | 22 |  | — | 未测 |
+| Material You | `MaterialYouTheme` | 123 | theme | list-scroll-fix | 已处置（换用 v3 fork，见 compat-patches） |
+| BGEnhanced | `BGEnhanced` | 26 |  | — | 通过（补齐后） |
+| MoTheme | `MoTheme` | 25 | theme | StylesheetLoader, light-dark-theme-switcher, list-scroll-fix | 通过（补齐后） |
+| DowngradeOK | `DowngradeOK` | 22 |  | — | 通过 |
 | JapaneseFonts | `JapaneseFonts` | 18 |  | — | 通过 |
-| RevivedSource | `RevivedSource` | 16 | extension | — | 未测 |
-| MikuPlugin | `MikuPlugin` | 11 | extension | — | 失败 |
+| RevivedSource | `RevivedSource` | 16 | extension | — | 通过 |
+| MikuPlugin | `MikuPlugin` | 11 | extension | — | 部分通过（包内缺 CSS） |
 | 这首歌的封面是什么？ | `What-is-the-cover-of-this-music` | 9 | extension | list-scroll-fix | 未测 |
 | RoundCornerNCM | `RoundCornerNCM` | 7 |  | — | 通过 |
 | AdvancedPlayBar | `advanced-playbar` | 7 | extension | — | 通过 |
@@ -70,7 +70,7 @@
 | Unbounded | `Unbounded` |  | theme | StylesheetLoader | 未测 |
 | EasyAudioVisualizer | `easy-audio-visualizer` |  | extension | — | 通过 |
 
-> A 级里实测失败的 4 个（BGEnhanced、MoTheme、MikuPlugin、MaterialYouTheme）都属于宿主回调约定问题，见「根因与修复优先级」。
+> 首轮实测 A 级里失败的 4 个（BGEnhanced、MoTheme、MikuPlugin、MaterialYouTheme）中，前 3 个属于宿主回调约定问题并已补齐；MaterialYouTheme 依赖 NCM v2 旧 DOM，改用官方 v3 fork。见「根因与修复优先级」和 `plugin-test-report.md`。
 
 ## B 级：补齐运行时能力后可用（50 个）
 
@@ -160,11 +160,13 @@
 
 实测（网易云 3.1.46，测试包放 `packages/` 自动解压）：BGEnhanced、MoTheme 由失败转为可用；MikuPlugin 可加载（其包内缺 CSS）；BetterCloudSearch 不再抛错；MaterialYouTheme 仍失败但原因确认为插件依赖 NCM v2 旧 DOM（`#main-player` / `#pri-skin-gride` / `#skin_default` 均不存在），不是宿主缺口。内置插件（cc-core / cc-skin 等）在该改动下无控制台错误。
 
-尚未补齐：`betterncm_native.audio` FFT、`onConfig` 的 `makeSelect` 等其余 tools、原生 DLL 插件。2027-01-01 第二轮补齐：`betterncm.ncm` 全套（`getPlayingSong` / `getPlaying` / `findApiFunction("getPlaying")` / `findNativeFunction` / `openUrl`）、`legacyNativeCmder` 兼容层、全局 `BETTERNCM_API_PORT` / `BETTERNCM_FILES_PATH`、`betterncm.app.exec`（见下节与 `plugin-test-report.md` 第二轮补齐）。
+2027-01-01 第二轮补齐：`betterncm.ncm` 全套（`getPlayingSong` / `getPlaying` / `findApiFunction("getPlaying")` / `findNativeFunction` / `openUrl`）、`legacyNativeCmder` 兼容层、全局 `BETTERNCM_API_PORT` / `BETTERNCM_FILES_PATH`、`betterncm.app.exec`（见下节与 `plugin-test-report.md` 第二轮补齐）。2027-01-01 第三轮补齐：CEF 72 的 `structuredClone` / `Object.hasOwn` / `Array.prototype.at` polyfill，`onConfig(tools)` 的 `makeSelect` / `makeCheckbox` / `makeText`，并将 4 个兼容补丁随发行包附带于 `compat-patches/`。
+
+仍未补齐：`betterncm_native.audio` FFT（影响 Apple Music-like lyrics / FrontendPlay3 等依赖原生频谱的插件）与第三方原生 DLL 插件（`native_plugin` 桥）。
 
 ## 根因与修复优先级
 
-> 下表保留评估当时的缺口记录；P0、P1 以及 P2 中 `onAllPluginsLoaded` 时机 / `onConfig` tools 已于 2027-01-01 补齐（见上节），其余 P2/P3 仍未实现。
+> 下表保留评估当时的缺口记录；P0、P1 以及 P2 中 `onAllPluginsLoaded` 时机 / `onConfig` tools / CEF 72 ES2022 polyfill 已于 2027-01-01 补齐（见上节），其余 P2/P3 仍未实现。
 
 按「改动量 / 解锁数量」排序：
 

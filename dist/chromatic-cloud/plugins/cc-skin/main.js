@@ -40,6 +40,8 @@ let statusListeners = []
 const WE_APP_ID = "431960"
 const WE_LIST_KEY = "cc-skin.we.list"
 const WE_ROOTS_KEY = "cc-skin.we.roots"
+const WE_STAMP_KEY = "cc-skin.we.stamps"
+const WE_TIME_KEY = "cc-skin.we.scannedAt"
 const WE_FILTER_KEY = "cc-skin.we.onlySupported"
 const weMountCache = new Map()
 let weOnlySupported = (() => {
@@ -320,7 +322,38 @@ function weLoadList() {
 }
 
 function weSaveList(list) {
-  try { localStorage.setItem(WE_LIST_KEY, JSON.stringify(list.slice(0, 400))) } catch (e) {}
+  try { localStorage.setItem(WE_LIST_KEY, JSON.stringify(list.slice(0, 2000))) } catch (e) {}
+}
+
+function weLoadStamps() {
+  try {
+    const map = JSON.parse(localStorage.getItem(WE_STAMP_KEY) || "{}")
+    return map && typeof map === "object" && !Array.isArray(map) ? map : {}
+  } catch (e) { return {} }
+}
+
+function weSaveStamps(stamps) {
+  try {
+    const keys = Object.keys(stamps)
+    if (keys.length > 2000) {
+      const trimmed = {}
+      for (const k of keys.slice(-2000)) trimmed[k] = stamps[k]
+      stamps = trimmed
+    }
+    localStorage.setItem(WE_STAMP_KEY, JSON.stringify(stamps))
+    localStorage.setItem(WE_TIME_KEY, String(Date.now()))
+  } catch (e) {}
+}
+
+function weLastScanText() {
+  try {
+    const raw = Number(localStorage.getItem(WE_TIME_KEY) || "0")
+    if (!raw) return ""
+    const d = new Date(raw)
+    const pad = n => (n < 10 ? "0" : "") + n
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      " " + pad(d.getHours()) + ":" + pad(d.getMinutes())
+  } catch (e) { return "" }
 }
 
 function weLoadRoots() {
@@ -401,17 +434,29 @@ function weNormalizeRoot(input) {
 }
 
 // Scan one .../workshop/content/431960 directory into wallpaper entries.
-async function weScanWorkshop(workshopRoot) {
+async function weScanWorkshop(workshopRoot, oldStamps, cachedByDir) {
   const entries = await weReadDir(workshopRoot)
   if (!entries) return { error: "无法读取目录：" + workshopRoot }
   const items = entries.filter(x => x.type === "directory")
   const found = []
+  const stamps = {}
   const fs = window.betterncm.fs
   const batch = 8
   for (let i = 0; i < items.length; i += batch) {
     const slice = items.slice(i, i + batch)
     const part = await Promise.all(slice.map(async item => {
       const dir = String(item.path).replace(/\\/g, "/")
+      // One directory listing gives us project.json's size+mtime stamp and
+      // every candidate preview file; no extra exists()/readDir round trips.
+      let files = []
+      try { files = (await fs.readDirWithDetails(dir)) || [] } catch (e) {}
+      const pjFile = files.find(x => x.type === "file" &&
+        String(x.name).toLowerCase() === "project.json")
+      const stamp = pjFile ? (pjFile.size + ":" + pjFile.mtime) : "none"
+      stamps[dir] = stamp
+      const cached = cachedByDir && cachedByDir[dir]
+      if (oldStamps && oldStamps[dir] === stamp && cached) return cached
+
       const entry = {
         id: dir,
         title: item.name,
@@ -421,9 +466,9 @@ async function weScanWorkshop(workshopRoot) {
         supported: false
       }
       let pj = null
-      try {
-        pj = JSON.parse(await fs.readFileText(dir + "/project.json"))
-      } catch (e) {}
+      if (pjFile) {
+        try { pj = JSON.parse(await fs.readFileText(dir + "/project.json")) } catch (e) {}
+      }
       if (pj && typeof pj.title === "string" && pj.title) entry.title = pj.title
       if (pj && typeof pj.type === "string") entry.type = pj.type
       if (pj && typeof pj.file === "string" && pj.file) {
@@ -441,29 +486,28 @@ async function weScanWorkshop(workshopRoot) {
       }
       // Preview: project.json's field, then the conventional preview.jpg,
       // then the first image file in the item directory.
+      const byName = {}
+      for (const f of files) {
+        if (f.type === "file") byName[String(f.name).toLowerCase()] = String(f.path).replace(/\\/g, "/")
+      }
       const tryNames = []
       if (pj && typeof pj.preview === "string" && pj.preview) {
         tryNames.push(pj.preview.replace(/\\/g, "/").replace(/^[\\/]+/, ""))
       }
       tryNames.push("preview.jpg")
       for (const name of tryNames) {
-        const p = dir + "/" + name
-        let ok = false
-        try { ok = await fs.exists(p) } catch (e) {}
-        if (ok) { entry.preview = p; break }
+        const hit = byName[name.toLowerCase()]
+        if (hit) { entry.preview = hit; break }
       }
       if (!entry.preview) {
-        try {
-          const files = await fs.readDirWithDetails(dir)
-          const img = (files || []).find(x => x.type === "file" && IMAGE_RE.test(x.name))
-          if (img) entry.preview = String(img.path).replace(/\\/g, "/")
-        } catch (e) {}
+        const img = files.find(x => x.type === "file" && IMAGE_RE.test(x.name))
+        if (img) entry.preview = String(img.path).replace(/\\/g, "/")
       }
       return entry
     }))
     for (const entry of part) found.push(entry)
   }
-  return { items: found }
+  return { items: found, stamps: stamps }
 }
 
 let weScanning = false
@@ -487,14 +531,20 @@ async function weScan(manualRoot, onProgress) {
     }
     const list = []
     const seen = {}
+    const nextStamps = {}
+    const oldStamps = weLoadStamps()
+    const cachedByDir = {}
+    for (const it of weLoadList()) cachedByDir[it.id] = it
     for (const root of roots) {
       if (onProgress) { try { onProgress(root) } catch (e) {} }
-      const res = await weScanWorkshop(root)
+      const res = await weScanWorkshop(root, oldStamps, cachedByDir)
+      Object.assign(nextStamps, res.stamps || {})
       for (const it of res.items || []) {
         if (!seen[it.id]) { seen[it.id] = 1; list.push(it) }
       }
     }
     weSaveList(list)
+    weSaveStamps(nextStamps)
     return list
   } finally {
     weScanning = false
@@ -752,17 +802,28 @@ function buildSettings(container) {
   weInput.className = "cc-we-input"
   weInput.placeholder = "（可选）粘贴 …\\steamapps\\workshop\\content\\431960"
   const weBtn = el("button", { class: "cc-btn" }, "扫描壁纸")
+  const weMeta = el("div", { class: "cc-skin-note" })
+  const updateWeMeta = extra => {
+    const t = weLastScanText()
+    const base = t
+      ? "上次扫描：" + t + " · 缓存 " + weLoadList().length + " 项"
+      : "尚未扫描 · 扫描结果本地缓存，未变动的壁纸会跳过重复解析"
+    weMeta.textContent = extra ? base + " · " + extra : base
+  }
   weBtn.onclick = () => {
     weBtn.disabled = true
     weBtn.textContent = "扫描中…"
+    const started = Date.now()
     weScan(weInput.value, root => setStatus("正在扫描：" + root))
       .then(list => {
         weBtn.disabled = false
         weBtn.textContent = "扫描壁纸"
         const usable = list.filter(x => x.supported).length
+        const secs = ((Date.now() - started) / 1000).toFixed(1)
         setStatus(list.length
-          ? "扫描完成：共 " + list.length + " 个壁纸，可用 " + usable + " 个"
+          ? "扫描完成：共 " + list.length + " 个壁纸，可用 " + usable + " 个（" + secs + " 秒）"
           : "未找到 Wallpaper Engine 壁纸", list.length === 0)
+        updateWeMeta("本次 " + secs + " 秒")
         weRenderGrid()
       })
       .catch(err => {
@@ -776,8 +837,10 @@ function buildSettings(container) {
   weRow.appendChild(weBtn)
 
   box.appendChild(group("Wallpaper Engine"))
+  box.appendChild(weMeta)
   box.appendChild(weRow)
   box.appendChild(weGrid)
+  updateWeMeta()
   weRenderGrid()
   box.appendChild(el("div", { class: "cc-skin-note" },
     "点击卡片把该壁纸设为网易云背景（视频自动静音循环）；场景/网页类壁纸无法直接使用。"))

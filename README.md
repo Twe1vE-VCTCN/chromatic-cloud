@@ -19,8 +19,8 @@
 
 | 发行形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 安装版 | `ChromaticCloud-v0.4.3-Setup.exe` | 安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
-| 便携版 | `ChromaticCloud-v0.4.3-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat`（或直接双击 `chromatic-launcher.exe`）即可 |
+| 安装版 | `ChromaticCloud-v0.4.4-Setup.exe` | 安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
+| 便携版 | `ChromaticCloud-v0.4.4-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat`（或直接双击 `chromatic-launcher.exe`）即可 |
 
 ### 网易云音乐专用包（开箱即用）
 
@@ -39,6 +39,7 @@
 | `scripts/example.js` | 宿主脚本示例（默认注释禁用） |
 | `plugins/` | 内置插件（`cc-core`、`cc-skin`、`ui-cleaner`、`theme-tweak`），manifest 格式兼容 BetterNCM |
 | `packages/` | 放置 BetterNCM `.plugin` ZIP 包，启动时自动解压到 `plugins_runtime/` |
+| `compat-patches/` | 随包附带的 4 个网易云 3.1.46 兼容补丁 `.plugin` 与说明（`run.bat` / 安装程序会同步到数据目录） |
 
 使用步骤：
 
@@ -46,7 +47,7 @@
 2. 只有在所有自动探测都失败时才会弹出提示框，选择一次 `cloudmusic.exe` 后永久记住，之后仍旧一键直达。
 3. 高级用法：`chromatic-launcher.exe --gui` 打开完整设置界面（手动选择目标、启动参数、附加进程）；同目录的 `chromatic-loader.exe` 控制台注入器支持 `--exe / --attach / --dll` 等参数。
 4. 注入成功的标志：网易云音乐左上角的原生 logo 被圆形 Chromatic Cloud 图标替换；点击该圆形图标可打开插件管理面板。一键模式的运行日志写在启动器目录的 `chromatic-launcher.log`。
-4. 每次启动时，批处理都会把包内的 `scripts\*.js`、`plugins\`、`packages\` 与 `symbols.json` 同步到用户目录，因此只需修改包内对应目录即可生效。同步目标目录为：
+5. 每次启动时，批处理都会把包内的 `scripts\*.js`、`plugins\`、`packages\`、`compat-patches\` 与 `symbols.json` 同步到用户目录，因此只需修改包内对应目录即可生效。同步目标目录为：
 
 ```text
 %USERPROFILE%\.chromatic\cloudmusic.exe\
@@ -117,21 +118,25 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
   - `ui-cleaner`：隐藏客户端更新提示与推广横幅，不改动付费/版权内容，可在设置中开关；
   - `theme-tweak`：自定义圆形角标/面板强调色与侧栏毛玻璃强度，设置面板提供 6 个色板（天青 / 薄荷 / 丁香 / 琥珀 / 玫瑰 / 珍珠）与「侧栏毛玻璃」滑块，演示 `plugin.onConfig`；
   - `hello-cloud.plugin`（`packages/`）：示例 `.plugin` 包，按 `Ctrl+Alt+C` 显示已加载插件数。
-- **插件兼容性**：对 Enlysure 源 88 个 BetterNCM 插件的逐个分析与 18 个插件的实机加载结果见 [docs/betterncm-compat.md](docs/betterncm-compat.md)（A 级零改动可用 29 个、B 级补 API 后可用 50 个、C 级原生插件 9 个）。
+- **插件兼容性**：对 Enlysure 源 88 个 `.plugin` 完成全量实机测试，最终 **70 通过 / 8 部分可用 / 2 失败 / 1 崩溃 / 2 纯原生**，逐项结果见 [docs/plugin-test-report.md](docs/plugin-test-report.md)；静态缺口分析与运行时补齐见 [docs/betterncm-compat.md](docs/betterncm-compat.md)。针对其中 4 个因 NCM v2 DOM 变化而失败的插件，随包附带 [compat-patches](compat-patches/README.md)（ArkTheme、LyricBarBlur、ActionEnhancement、Whats-The-Volume-Percentage-Now）：把所需补丁放进 `packages\` 并移除同 slug 的原版包后重启即可，面板「插件源」标签也提供「打开补丁目录」入口。
 - **插件市场源列表**：沿用 1.3.4「换源」后的官方源（腾讯云热更新 `sources.json`、GitHub Packed Plugins 两个地址、GitCode 镜像、BetterNCM API），可在面板「插件源 (1.3.4)」标签查看。
 
-> 说明：插件 JS 运行在网易云音乐 CEF 页面上下文中，可使用标准 DOM API 与上述 `betterncm.fs` 桥。原生窗口标题栏不属于网页 DOM，换肤只覆盖网页内容区；视频编码能否解码取决于客户端内置 CEF 编解码器，推荐 WebM (VP9)。
+> 说明：插件 JS 运行在网易云音乐 CEF 页面上下文中，可使用标准 DOM API 与上述 `betterncm.fs` 桥，并已对 CEF 72 补齐 `structuredClone` / `Object.hasOwn` / `Array.prototype.at` 与 `onConfig` 的 `makeSelect` / `makeCheckbox` 等工具。原生窗口标题栏不属于网页 DOM，换肤只覆盖网页内容区；视频编码能否解码取决于客户端内置 CEF 编解码器，推荐 WebM (VP9)。
+>
+> 安全边界：本地 HTTP 桥仅监听 `127.0.0.1` 随机端口且 API 需随机 key，但 `betterncm` 遵循 BetterNCM 高权限模型（任意路径读写、`app.exec` 启动进程），页面内所有插件等同完全信任。请只安装来源可信的 `.plugin`；`app.exec` 调用会记录到 `chromatic.log` 便于追溯。
 
 ### 从源码构建
 
-依赖 xmake 与 Visual Studio（clang-cl），执行：
+依赖 xmake 与 Visual Studio（MSVC，含 C++ 桌面开发组件）。`reflect-cpp` 针对 MSVC 14.52 的编译补丁已内置在 `deps/xmake-repo/`，本地与 CI 使用同一工具链：
 
 ```bash
-xmake config --toolchain=clang-cl --mode=releasedbg --yes
-xmake b chromatic
+xmake config --toolchain=msvc --mode=releasedbg --yes
+xmake b
+launcher\build_loader.bat                 # vswhere 自动定位 MSVC/SDK，编译一键启动器与控制台注入器
+python scripts\package-release.py 0.4.4   # 生成 Portable.zip 与 Setup.exe（需 Inno Setup 6）
 ```
 
-构建产物位于 `build/windows/x64/release/chromatic.dll`。
+核心 DLL 位于 `build/windows/x64/releasedbg/chromatic.dll`；`scripts/rebuild.ps1` 可一键完成编译并同步二进制到 `dist/chromatic-cloud/`。GitHub Actions 中 `Build` 在推送 `main` 时验证编译，`Release` 在创建 Release（或手动 dispatch）时自动编译、打包并上传安装包。
 
 ## CEF 72 Hook 修复
 

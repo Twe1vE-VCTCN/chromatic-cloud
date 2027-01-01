@@ -459,13 +459,25 @@ void handle_api(SOCKET s, const request &req) {
       if (entry.is_directory(ec)) type = "directory";
       else if (entry.is_regular_file(ec)) type = "file";
       else if (entry.is_symlink(ec)) type = "symlink";
-      DWORD attr = GetFileAttributesW(entry.path().c_str());
-      long long size = entry.is_regular_file(ec) ? (long long)entry.file_size(ec) : 0;
+      WIN32_FILE_ATTRIBUTE_DATA fad{};
+      bool have_fad = GetFileAttributesExW(entry.path().c_str(),
+                                           GetFileExInfoStandard, &fad) != 0;
+      DWORD attr = have_fad ? fad.dwFileAttributes : INVALID_FILE_ATTRIBUTES;
+      long long size = have_fad && !(attr & FILE_ATTRIBUTE_DIRECTORY)
+                           ? ((long long)fad.nFileSizeHigh << 32) | fad.nFileSizeLow
+                           : 0;
+      ULARGE_INTEGER ft{};
+      ft.LowPart = fad.ftLastWriteTime.dwLowDateTime;
+      ft.HighPart = fad.ftLastWriteTime.dwHighDateTime;
+      long long mtime = have_fad
+                            ? (long long)((ft.QuadPart - 116444736000000000ULL) / 10000000ULL)
+                            : 0;
       body += "{\"path\":\"" + json_escape(to_utf8(entry.path())) +
               "\",\"name\":\"" + json_escape(to_utf8(f)) +
               "\",\"extension\":\"" + json_escape(to_utf8(entry.path().extension())) +
               "\",\"type\":\"" + type +
               "\",\"size\":" + std::to_string(size) +
+              ",\"mtime\":" + std::to_string(mtime) +
               ",\"hidden\":" + ((attr & FILE_ATTRIBUTE_HIDDEN) ? "true" : "false") +
               ",\"system\":" + ((attr & FILE_ATTRIBUTE_SYSTEM) ? "true" : "false") + "}";
     }
@@ -664,9 +676,13 @@ void handle_api(SOCKET s, const request &req) {
     BOOL created = CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, FALSE,
                                   CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
     if (!created) {
+      ELOGFMT(WARN, "[EXEC] failed err={} cmd={}", GetLastError(),
+              utils::wstring_to_utf8(wcmd).substr(0, 500));
       fail("CreateProcess failed (" + std::to_string(GetLastError()) + ")");
       return;
     }
+    ELOGFMT(INFO, "[EXEC] pid={} cmd={}", pi.dwProcessId,
+            utils::wstring_to_utf8(wcmd).substr(0, 500));
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     ok(std::to_string(pi.dwProcessId));
