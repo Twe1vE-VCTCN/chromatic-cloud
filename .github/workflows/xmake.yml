@@ -1,14 +1,13 @@
 name: Build
-permissions: write-all
+permissions:
+  contents: read
 
 on:
   workflow_dispatch:
   push:
-    branches: [ "chromatic" ]
+    branches: [ "main", "chromatic" ]
   pull_request:
-    branches: [ "chromatic" ]
-  release:
-    types: [created]
+    branches: [ "main", "chromatic" ]
 
 jobs:
   build:
@@ -45,25 +44,16 @@ jobs:
           exit $LASTEXITCODE
         }
 
+    - name: Build launchers
+      run: |
+        cmd /c launcher\build_loader.bat
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     - name: Upload Artifacts
       uses: actions/upload-artifact@v4.6.0
       with:
-        path: ./build/windows/x64/
+        path: |
+          ./build/windows/x64/
+          ./launcher/chromatic-launcher.exe
+          ./launcher/chromatic-loader.exe
         name: windows-build
-
-    - name: Create Archive
-      if: github.event_name == 'release'
-      run: |
-        Compress-Archive -Path ./build/windows/* -DestinationPath windows-build-pdb.zip
-        Remove-Item -Path ./build/windows/x64/releasedbg/*.pdb -Force
-        Remove-Item -Path ./build/windows/x64/releasedbg/*.lib -Force
-        Compress-Archive -Path ./build/windows/* -DestinationPath windows-build.zip
-
-    - name: Upload Release Assets
-      if: github.event_name == 'release'
-      uses: softprops/action-gh-release@v1
-      with:
-        files: |
-          windows-build.zip
-          windows-build-pdb.zip
-        token: ${{ secrets.GITHUB_TOKEN }}

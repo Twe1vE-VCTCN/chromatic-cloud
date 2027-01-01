@@ -57,8 +57,46 @@ def stage_portable() -> Path:
     shutil.copy2(ROOT / "README.md", dest / "README.md")
     shutil.copy2(ROOT / "DESIGN.md", dest / "DESIGN.md")
     shutil.copy2(ROOT / "LICENSE", dest / "LICENSE")
+    # Ship the curated third-party compat patches alongside the portable bundle.
+    patches = ROOT / "compat-patches"
+    if patches.is_dir():
+        stage_patches = dest / "compat-patches"
+        stage_patches.mkdir(exist_ok=True)
+        for p in patches.iterdir():
+            if p.is_file() and (p.suffix == ".plugin" or p.name == "README.md"):
+                shutil.copy2(p, stage_patches / p.name)
     (dest / "config.ini").write_text(PORTABLE_CONFIG, encoding="utf-8", newline="\r\n")
     return dest
+
+
+def sync_version(version: str, staged: Path) -> None:
+    """Keep the in-app version and installer default aligned with the build."""
+    import re
+    host = staged / "scripts" / "00_plugin_host.js"
+    if host.is_file():
+        text = host.read_text(encoding="utf-8")
+        text, count = re.subn(
+            r'(const CHROMATIC_CLOUD_VERSION = ")[^"]*(")',
+            lambda m: m.group(1) + version + m.group(2),
+            text,
+            count=1,
+        )
+        if count:
+            host.write_text(text, encoding="utf-8", newline="\n")
+    iss = ROOT / "installer" / "chromatic-cloud.iss"
+    if iss.is_file():
+        raw = iss.read_bytes()
+        has_bom = raw.startswith(b"\xef\xbb\xbf")
+        text = raw.decode("utf-8-sig")
+        text, count = re.subn(
+            r'(#define MyAppVersion ")[^"]*(")',
+            lambda m: m.group(1) + version + m.group(2),
+            text,
+            count=1,
+        )
+        if count:
+            out = text.encode("utf-8")
+            iss.write_bytes((b"\xef\xbb\xbf" if has_bom else b"") + out)
 
 
 def build_portable_zip(version: str, staged: Path) -> Path:
@@ -103,6 +141,7 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
 
     staged = stage_portable()
+    sync_version(version, staged)
     zip_path = build_portable_zip(version, staged)
     print(f"portable: {zip_path} ({zip_path.stat().st_size / 1024 / 1024:.2f} MB)")
 
