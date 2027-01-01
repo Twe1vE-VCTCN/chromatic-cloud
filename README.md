@@ -19,8 +19,8 @@
 
 | 发行形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 安装版 | `ChromaticCloud-v0.5.0-Setup.exe` | 安装到当前用户目录（无需管理员权限），自动创建桌面与开始菜单快捷方式（名称均为 `Chromatic Cloud`），双击即可使用，并附带卸载程序 |
-| 便携版 | `ChromaticCloud-v0.5.0-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\Chromatic Cloud.exe`（或 `run.bat`）即可，无需安装 |
+| 安装版 | `ChromaticCloud-v0.5.1-Setup.exe` | 安装到当前用户目录（无需管理员权限），自动创建桌面与开始菜单快捷方式（名称均为 `Chromatic Cloud`），双击即可使用，并附带卸载程序 |
+| 便携版 | `ChromaticCloud-v0.5.1-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\Chromatic Cloud.exe`（或 `run.bat`）即可，无需安装 |
 
 ### 网易云音乐专用包（开箱即用）
 
@@ -52,7 +52,7 @@
    - 删除网易云音乐的桌面与开始菜单快捷方式（仅删除名为网易云音乐/NetEase Cloud Music 或指向 `cloudmusic.exe` 的快捷方式，不触碰 `Chromatic Cloud` 自身）
 3. 只有在所有自动探测都失败时才会弹出提示框，选择一次 `cloudmusic.exe` 后永久记住，之后仍旧一键直达。
 4. 高级用法：`Chromatic Cloud.exe --gui` 打开完整设置界面（手动选择目标、启动参数、附加进程）；同目录的 `ChromaticCloudLoader.exe` 控制台注入器支持 `--exe / --attach / --dll` 等参数。
-5. 注入成功的标志：网易云音乐左上角的原生 logo 被圆形 Chromatic Cloud 图标替换；点击该圆形图标可打开插件管理面板。一键模式的运行日志写在启动器目录的 `Chromatic Cloud.log`。
+5. 注入成功的标志：网易云音乐左上角的原生 logo 被圆形 Chromatic Cloud 图标替换；点击该圆形图标可打开插件管理面板。同时，注入内核会把运行中进程的任务栏按钮图标、窗口/Alt-Tab 图标与系统托盘图标一并替换为 Chromatic Cloud 图标。一键模式的运行日志写在启动器目录的 `Chromatic Cloud.log`。
 6. 每次启动时，程序都会把包内的 `scripts\*.js`、`plugins\`、`packages\`、`compat-patches\` 与 `symbols.json` 增量同步到用户目录（大小与修改时间未变化则跳过），因此只需修改包内对应目录即可生效。同步目标目录为：
 
 > **关于固定到任务栏**：Windows 11（含 25H2/26H2）未公开允许普通程序自动固定任务栏的接口，系统会静默忽略脚本化的固定请求。首次设置勾选「固定到任务栏」时，程序会校验任务栏固定目录是否出现 `Chromatic Cloud`，失败时弹出提示并在日志中记录，此时请在开始菜单右键 `Chromatic Cloud` 选择「固定到任务栏」即可。
@@ -141,7 +141,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 xmake config --toolchain=msvc --mode=releasedbg --yes
 xmake b
 launcher\build_loader.bat                 # vswhere 自动定位 MSVC/SDK，编译一键启动器与控制台注入器
-python scripts\package-release.py 0.5.0   # 生成 Portable.zip 与 Setup.exe（需 Inno Setup 6）
+python scripts\package-release.py 0.5.1   # 生成 Portable.zip 与 Setup.exe（需 Inno Setup 6）
 ```
 
 核心 DLL 位于 `build/windows/x64/releasedbg/ChromaticCloud.dll`；`scripts/rebuild.ps1` 可一键完成编译并同步二进制到 `dist/ChromaticCloud/`。GitHub Actions 中 `Build` 在推送 `main` 时验证编译，`Release` 在创建 Release（或手动 dispatch）时自动编译、打包并上传安装包。

@@ -11,6 +11,7 @@
 
 #include "config.h"
 #include "context.h"
+#include "hooks/icon_patch.h"
 #include "ylt/easylog.hpp"
 
 #include "utils.h"
@@ -33,6 +34,11 @@ int main() {
     std::ofstream ofs(log_path, std::ios::app);
     if (ofs) ofs << msg;
   });
+
+  // Patch taskbar/Alt-Tab window icons and the tray icon early, before the
+  // host UI (and its notification-area icon) is created. Logging is already
+  // configured at this point.
+  hooks::install_icon_patch();
 
   context::init_singleton();
   return 0;

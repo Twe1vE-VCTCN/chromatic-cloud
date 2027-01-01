@@ -1,9 +1,9 @@
 ﻿; Chromatic Cloud installer (Inno Setup 6)
-; Build: ISCC.exe /DMyAppVersion=0.5.0 installer\ChromaticCloud.iss
-; Or run: python scripts\package-release.py 0.5.0
+; Build: ISCC.exe /DMyAppVersion=0.5.1 installer\ChromaticCloud.iss
+; Or run: python scripts\package-release.py 0.5.1
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.5.0"
+  #define MyAppVersion "0.5.1"
 #endif
 
 #define MyAppName "Chromatic Cloud"
