@@ -39,7 +39,11 @@ jobs:
 
     - name: build-releasedbg
       run: |
-        xmake b --yes --verbose
+        xmake b --yes --verbose 2>&1 | Tee-Object -FilePath xmake-build.log
+        if ($LASTEXITCODE -ne 0) {
+          Get-Content xmake-build.log -Tail 30 | ForEach-Object { Write-Output "::error::$_" }
+          exit $LASTEXITCODE
+        }
 
     - name: Upload Artifacts
       uses: actions/upload-artifact@v4.6.0
