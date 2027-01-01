@@ -31,7 +31,11 @@ jobs:
 
     - name: Xmake configure
       run: |
-        xmake config -v --yes --toolchain=msvc --mode=releasedbg
+        xmake config -v --yes --toolchain=msvc --mode=releasedbg 2>&1 | Tee-Object -FilePath xmake-configure.log
+        if ($LASTEXITCODE -ne 0) {
+          Get-Content xmake-configure.log -Tail 25 | ForEach-Object { Write-Output "::error::$_" }
+          exit $LASTEXITCODE
+        }
 
     - name: build-releasedbg
       run: |
