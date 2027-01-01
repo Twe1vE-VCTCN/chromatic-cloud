@@ -64,9 +64,12 @@ jobs:
       - name: Stage binaries
         shell: pwsh
         run: |
-          Copy-Item build\windows\x64\releasedbg\ChromaticCloud.dll dist\ChromaticCloud\ -Force
-          Copy-Item launcher\Chromatic Cloud.exe dist\ChromaticCloud\ -Force
-          Copy-Item launcher\ChromaticCloudLoader.exe dist\ChromaticCloud\ -Force
+          Copy-Item 'build\windows\x64\releasedbg\ChromaticCloud.dll' 'dist\ChromaticCloud\' -Force
+          Copy-Item 'launcher\Chromatic Cloud.exe' 'dist\ChromaticCloud\' -Force
+          Copy-Item 'launcher\ChromaticCloudLoader.exe' 'dist\ChromaticCloud\' -Force
+          if (-not (Test-Path 'dist\ChromaticCloud\Chromatic Cloud.exe')) { throw 'Stage binaries failed: Chromatic Cloud.exe missing' }
+          if (-not (Test-Path 'dist\ChromaticCloud\ChromaticCloud.dll')) { throw 'Stage binaries failed: ChromaticCloud.dll missing' }
+          if (-not (Test-Path 'dist\ChromaticCloud\ChromaticCloudLoader.exe')) { throw 'Stage binaries failed: ChromaticCloudLoader.exe missing' }
 
       - name: Ensure Inno Setup 6
         shell: pwsh
