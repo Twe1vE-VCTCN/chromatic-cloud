@@ -2,6 +2,7 @@ name: Build
 permissions: write-all
 
 on:
+  workflow_dispatch:
   push:
     branches: [ "chromatic" ]
   pull_request:
@@ -30,7 +31,7 @@ jobs:
 
     - name: Xmake configure
       run: |
-        xmake config -v --yes --toolchain=clang-cl --mode=releasedbg
+        xmake config -v --yes --toolchain=msvc --mode=releasedbg
 
     - name: build-releasedbg
       run: |
