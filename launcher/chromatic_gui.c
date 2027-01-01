@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <tlhelp32.h>
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -23,9 +24,22 @@
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "uxtheme.lib")
+#pragma comment(lib, "advapi32.lib")
 
 #define WM_APP_LOG   (WM_APP + 1)
 #define WM_APP_STATE (WM_APP + 2)
+
+typedef struct {
+    wchar_t target[4096];
+    wchar_t args[2048];
+    wchar_t dll[4096];
+    int watch;
+    int poll_ms;
+    DWORD attach_pid; /* 0 = 启动模式 */
+} LaunchConfig;
+
+static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+static void start_worker(LaunchConfig *cfg);
 
 #define ID_EDIT_TARGET   101
 #define ID_BTN_BROWSE_T  102
@@ -66,15 +80,6 @@
 #define BK_QUIET   2
 
 typedef struct {
-    wchar_t target[4096];
-    wchar_t args[2048];
-    wchar_t dll[4096];
-    int watch;
-    int poll_ms;
-    DWORD attach_pid; /* 0 = 启动模式 */
-} LaunchConfig;
-
-typedef struct {
     HWND hwnd;
     const wchar_t *label;
     int kind;
@@ -111,6 +116,9 @@ static int g_status = 0;      /* 0=就绪 1=监视中 2=已停止 */
 static int g_hint_state = 0;  /* 0=未填 1=正常 2=错误 */
 static BOOL g_watch = TRUE;
 static int g_focus_id = 0;
+
+/* 一键模式：无窗口后台注入。--gui 显示完整界面。 */
+static BOOL g_silent = FALSE;
 
 static float g_scale = 1.0f;
 
@@ -171,6 +179,23 @@ static void wide_to_utf8_buf(const wchar_t *src, char *dst, size_t cb) {
     WideCharToMultiByte(CP_UTF8, 0, src, -1, dst, cb, NULL, NULL);
 }
 
+/* 一键模式下窗口隐藏，日志同时落到 exe 目录下的 log 文件，便于排障。 */
+static void silent_file_log(const wchar_t *line) {
+    wchar_t path[MAX_PATH];
+    loader_get_exe_dir(path, MAX_PATH);
+    wcscat_s(path, MAX_PATH, L"\\chromatic-launcher.log");
+    /* 超过 2MB 就重开，避免无限增长 */
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    if (GetFileAttributesExW(path, GetFileExInfoStandard, &fa) &&
+        fa.nFileSizeHigh == 0 && fa.nFileSizeLow > 2u * 1024 * 1024) {
+        _wremove(path);
+    }
+    FILE *fp = _wfopen(path, L"a, ccs=UTF-8");
+    if (!fp) return;
+    fwprintf(fp, L"%s\n", line);
+    fclose(fp);
+}
+
 static void gui_log(LogLevel level, const char *msg, void *user) {
     (void)user;
     time_t now = time(NULL);
@@ -180,13 +205,15 @@ static void gui_log(LogLevel level, const char *msg, void *user) {
                        : level == LOG_ERR ? L"错误" : L"信息";
     wchar_t *body = loader_utf8_to_wide(msg);
     if (!body) return;
-    size_t cap = wcslen(body) + 128;
+    size_t cap = wcslen(body) + 160;
     wchar_t *line = (wchar_t *)calloc(cap, sizeof(wchar_t));
     if (line) {
         swprintf(line, cap, L"%02d:%02d:%02d  %s  %s",
                  t.tm_hour, t.tm_min, t.tm_sec, tag, body);
-        PostMessageW(g_hwnd, WM_APP_LOG, (WPARAM)level, (LPARAM)line);
+        if (g_silent) silent_file_log(line);
+        else PostMessageW(g_hwnd, WM_APP_LOG, (WPARAM)level, (LPARAM)line);
     }
+    free(line);
     free(body);
 }
 
@@ -336,6 +363,262 @@ static void open_scripts_folder(void) {
     ShellExecuteW(g_hwnd, L"open", exe_dir, NULL, NULL, SW_SHOWNORMAL);
 }
 
+/* ---------- 一键模式：自动定位网易云音乐 ---------- */
+
+/* 找出已在运行的 cloudmusic.exe 主实例（父进程不是 cloudmusic.exe 的那个）。 */
+static BOOL find_running_instance(DWORD *pid_out, wchar_t *img_out, DWORD cch) {
+    HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (hSnap == INVALID_HANDLE_VALUE) return FALSE;
+    PROCESSENTRY32W pe;
+    pe.dwSize = sizeof(pe);
+    /* 第一遍：pid -> (父pid, exe名)；第二遍：匹配目标 exe 且父进程不是同名 exe */
+    typedef struct { DWORD pid, ppid; wchar_t name[MAX_PATH]; } SnapEnt;
+    SnapEnt *ents = NULL;
+    int count = 0, cap = 256;
+    ents = (SnapEnt *)calloc((size_t)cap, sizeof(SnapEnt));
+    if (!ents) { CloseHandle(hSnap); return FALSE; }
+    if (Process32FirstW(hSnap, &pe)) {
+        do {
+            if (count == cap) {
+                int nc = cap * 2;
+                SnapEnt *tmp = (SnapEnt *)realloc(ents, (size_t)nc * sizeof(SnapEnt));
+                if (!tmp) break;
+                ents = tmp; cap = nc;
+            }
+            ents[count].pid = pe.th32ProcessID;
+            ents[count].ppid = pe.th32ParentProcessID;
+            wcsncpy_s(ents[count].name, MAX_PATH, pe.szExeFile, _TRUNCATE);
+            count++;
+        } while (Process32NextW(hSnap, &pe));
+    }
+    CloseHandle(hSnap);
+    for (int i = 0; i < count; i++) {
+        if (_wcsicmp(ents[i].name, L"cloudmusic.exe") != 0) continue;
+        BOOL parent_is_same = FALSE;
+        for (int j = 0; j < count; j++) {
+            if (ents[j].pid == ents[i].ppid) {
+                parent_is_same = _wcsicmp(ents[j].name, L"cloudmusic.exe") == 0;
+                break;
+            }
+        }
+        if (parent_is_same) continue; /* 渲染/工具子进程 */
+        HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, ents[i].pid);
+        if (!ph) continue;
+        DWORD n = cch;
+        BOOL ok = QueryFullProcessImageNameW(ph, 0, img_out, &n);
+        CloseHandle(ph);
+        if (ok) { *pid_out = ents[i].pid; free(ents); return TRUE; }
+    }
+    free(ents);
+    return FALSE;
+}
+
+static BOOL detect_from_registry(wchar_t *out, DWORD cch) {
+    static const struct { HKEY root; const wchar_t *path; } spots[] = {
+        { HKEY_CURRENT_USER,  L"Software\\NetEase\\CloudMusic" },
+        { HKEY_LOCAL_MACHINE, L"Software\\NetEase\\CloudMusic" },
+        { HKEY_LOCAL_MACHINE, L"Software\\WOW6432Node\\NetEase\\CloudMusic" },
+    };
+    for (size_t i = 0; i < sizeof(spots) / sizeof(spots[0]); i++) {
+        HKEY h;
+        if (RegOpenKeyExW(spots[i].root, spots[i].path, 0, KEY_READ, &h) != ERROR_SUCCESS) continue;
+        wchar_t dir[MAX_PATH] = L"";
+        DWORD size = sizeof(dir);
+        LONG r = RegGetValueW(spots[i].root, spots[i].path, L"InstallDir", RRF_RT_REG_SZ, NULL, dir, &size);
+        RegCloseKey(h);
+        if (r != ERROR_SUCCESS || !dir[0]) continue;
+        wchar_t *end = dir + wcslen(dir);
+        while (end > dir && (end[-1] == L'\\' || end[-1] == L'/')) *--end = L'\0';
+        swprintf(out, cch, L"%s\\cloudmusic.exe", dir);
+        if (loader_file_exists(out)) return TRUE;
+        /* InstallDir 可能指向版本子目录（如 3.1.46.205697），向上回退一级再试 */
+        wchar_t *slash = wcsrchr(dir, L'\\');
+        if (slash) {
+            *slash = L'\0';
+            swprintf(out, cch, L"%s\\cloudmusic.exe", dir);
+            if (loader_file_exists(out)) return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static BOOL detect_from_common_paths(wchar_t *out, DWORD cch) {
+    static const wchar_t *rel[] = {
+        L"NetEase\\CloudMusic\\cloudmusic.exe",
+        L"NetEase\\网易云音乐\\cloudmusic.exe",
+    };
+    wchar_t base[MAX_PATH];
+    static const char *envs[] = { "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "ProgramW6432" };
+    for (size_t e = 0; e < sizeof(envs) / sizeof(envs[0]); e++) {
+        char v[MAX_PATH] = "";
+        if (!GetEnvironmentVariableA(envs[e], v, MAX_PATH) || !v[0]) continue;
+        wchar_t *wv = loader_utf8_to_wide(v);
+        if (!wv) continue;
+        for (size_t i = 0; i < sizeof(rel) / sizeof(rel[0]); i++) {
+            swprintf(out, cch, L"%s\\%s", wv, rel[i]);
+            if (loader_file_exists(out)) { free(wv); return TRUE; }
+        }
+        free(wv);
+    }
+    (void)base;
+    return FALSE;
+}
+
+/* 依次尝试 config.ini / 运行实例 / 注册表 / 常见路径；全部失败返回 FALSE。 */
+static BOOL auto_detect_target(wchar_t *out, DWORD cch, DWORD *running_pid) {
+    wchar_t cfg[4096] = L"";
+    {
+        wchar_t path[MAX_PATH];
+        loader_get_exe_dir(path, MAX_PATH);
+        wcscat_s(path, MAX_PATH, L"\\config.ini");
+        FILE *fp = _wfopen(path, L"r");
+        if (fp) {
+            char line[8192];
+            while (fgets(line, sizeof(line), fp)) {
+                char *p = line;
+                while (*p == ' ' || *p == '\t') p++;
+                if (_strnicmp(p, "target=", 7) == 0) {
+                    char *v = p + 7, *e = v + strlen(v);
+                    while (e > v && (e[-1] == '\r' || e[-1] == '\n' || e[-1] == ' ')) *--e = '\0';
+                    if (strlen(v) >= 2 && v[0] == '"' && e[-1] == '"') { e[-1] = '\0'; v++; }
+                    wchar_t w[4096];
+                    utf8_to_wide_buf(v, w, 4096);
+                    wcsncpy_s(cfg, 4096, w, _TRUNCATE);
+                    break;
+                }
+            }
+            fclose(fp);
+        }
+    }
+    if (cfg[0] && loader_file_exists(cfg) && loader_is_64bit_image(cfg)) {
+        wcsncpy_s(out, cch, cfg, _TRUNCATE);
+        loader_log(LOG_INFO, "使用 config.ini 中的目标：%ls", out);
+        return TRUE;
+    }
+
+    DWORD pid = 0;
+    wchar_t img[MAX_PATH];
+    if (find_running_instance(&pid, img, MAX_PATH) && loader_is_64bit_image(img)) {
+        wcsncpy_s(out, cch, img, _TRUNCATE);
+        *running_pid = pid;
+        loader_log(LOG_INFO, "检测到正在运行的网易云音乐（PID %lu）：%ls", pid, out);
+        return TRUE;
+    }
+
+    if (detect_from_registry(out, cch)) {
+        loader_log(LOG_INFO, "从注册表定位到网易云音乐：%ls", out);
+        return TRUE;
+    }
+    if (detect_from_common_paths(out, cch)) {
+        loader_log(LOG_INFO, "从常见安装路径定位到网易云音乐：%ls", out);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* 弹提示框 + 文件选择对话框兜底；返回 TRUE 表示用户选好了有效路径。 */
+static BOOL prompt_for_target(HWND owner, wchar_t *out, DWORD cch) {
+    if (MessageBoxW(owner,
+                    L"没有自动找到网易云音乐的安装路径。\n\n"
+                    L"点击「确定」手动选择 cloudmusic.exe（选择后将记住，下次直接启动）；"
+                    L"点击「取消」退出。",
+                    L"Chromatic Cloud", MB_OKCANCEL | MB_ICONQUESTION) != IDOK)
+        return FALSE;
+    wchar_t *p = pick_file(owner, L"选择网易云音乐的 cloudmusic.exe", L"");
+    if (!p) return FALSE;
+    BOOL ok = FALSE;
+    if (loader_file_exists(p)) {
+        if (loader_is_64bit_image(p)) {
+            wcsncpy_s(out, cch, p, _TRUNCATE);
+            ok = TRUE;
+        } else {
+            MessageBoxW(owner, L"该程序是 32 位，无法注入 64 位 chromatic.dll。",
+                        L"位数不匹配", MB_OK | MB_ICONERROR);
+        }
+    }
+    free(p);
+    if (ok) {
+        /* 写回 config.ini（保留其它键，简单起见整体重写必要键） */
+        wchar_t path[MAX_PATH];
+        loader_get_exe_dir(path, MAX_PATH);
+        wcscat_s(path, MAX_PATH, L"\\config.ini");
+        char t[8192];
+        wide_to_utf8_buf(out, t, sizeof(t));
+        FILE *fp = _wfopen(path, L"w");
+        if (fp) {
+            fprintf(fp,
+                "# Chromatic Cloud 启动器配置（UTF-8，由一键模式自动保存）\n"
+                "# 双击 chromatic-launcher.exe 即自动定位并注入；--gui 打开完整界面\n\n"
+                "target=%s\n"
+                "args=\n"
+                "dll=chromatic.dll\n"
+                "watch_children=1\n"
+                "poll_ms=15\n",
+                t);
+            fclose(fp);
+        }
+    }
+    return ok;
+}
+
+/* 一键模式入口：探测 → （兜底弹框）→ 后台注入，worker 结束后自动退出。 */
+static int one_click_run(HINSTANCE hInst, int nCmdShow) {
+    /* 防双开：已在后台监视时再次双击直接退出 */
+    HANDLE mutex = CreateMutexW(NULL, TRUE, L"Local\\ChromaticCloudLauncher");
+    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(mutex);
+        loader_log(LOG_WARN, "Chromatic Cloud 启动器已在运行，本次直接退出。");
+        return 0;
+    }
+    wchar_t target[4096] = L"";
+    DWORD running_pid = 0;
+    if (!auto_detect_target(target, 4096, &running_pid) &&
+        !prompt_for_target(NULL, target, 4096)) {
+        loader_log(LOG_WARN, "未选择目标程序，退出。");
+        return 2;
+    }
+
+    /* 隐藏窗口仅承载消息循环与日志转发 */
+    WNDCLASSW wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = hInst;
+    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = g_brushGround;
+    wc.lpszClassName = L"ChromaticLauncherSilent";
+    if (!RegisterClassW(&wc)) return 1;
+    g_silent = TRUE; /* WM_CREATE 同步发生，先置位让启动日志走文件 */
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Chromatic Cloud",
+                                WS_OVERLAPPEDWINDOW, 0, 0, 400, 300,
+                                NULL, NULL, hInst, NULL);
+    if (!hwnd) return 1;
+    ShowWindow(hwnd, SW_HIDE);
+
+    LaunchConfig *cfg = (LaunchConfig *)calloc(1, sizeof(LaunchConfig));
+    if (!cfg) return 1;
+    wcsncpy_s(cfg->target, 4096, target, _TRUNCATE);
+    /* dll 取 exe 目录下的 chromatic.dll */
+    {
+        wchar_t exe_dir[MAX_PATH];
+        loader_get_exe_dir(exe_dir, MAX_PATH);
+        swprintf(cfg->dll, 4096, L"%s\\chromatic.dll", exe_dir);
+    }
+    cfg->watch = 1;
+    cfg->poll_ms = 15;
+    cfg->attach_pid = running_pid;
+
+    start_worker(cfg);
+    /* 窗口保持隐藏；worker 结束时 WM_APP_STATE 会 PostQuitMessage 退出进程 */
+    (void)nCmdShow;
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    return (int)msg.wParam;
+}
+
 static unsigned __stdcall worker_thread(void *param) {
     LaunchConfig *cfg = (LaunchConfig *)param;
     wchar_t exe_dir[MAX_PATH];
@@ -365,13 +648,31 @@ static unsigned __stdcall worker_thread(void *param) {
                    cfg->attach_pid, cfg->watch ? L"开启" : L"关闭");
         ok = loader_inject_dll(cfg->attach_pid, dll_path, FALSE);
         pidset_add(&set, cfg->attach_pid);
+        HANDLE hTarget = OpenProcess(SYNCHRONIZE, FALSE, cfg->attach_pid);
         if (ok && cfg->watch) {
             loader_log(LOG_INFO, "开始监视子进程，间隔 %d 毫秒……", cfg->poll_ms);
+            BOOL root_exited = FALSE;
+            DWORD root_exit_tick = 0;
             while (WaitForSingleObject(g_hStopEvent, (DWORD)cfg->poll_ms) == WAIT_TIMEOUT) {
-                loader_scan_children(NULL, dll_path, &set);
+                if (!root_exited && hTarget &&
+                    WaitForSingleObject(hTarget, 0) == WAIT_OBJECT_0) {
+                    root_exited = TRUE;
+                    root_exit_tick = GetTickCount();
+                    loader_log(LOG_INFO, "目标进程已退出，继续短暂监视子进程");
+                }
+                loader_scan_children(cfg->target[0] ? cfg->target : NULL, dll_path, &set);
+                if (root_exited) {
+                    DWORD elapsed = GetTickCount() - root_exit_tick;
+                    BOOL child_alive = FALSE;
+                    for (size_t i = 1; i < set.count; i++) {
+                        if (loader_process_alive(set.items[i])) { child_alive = TRUE; break; }
+                    }
+                    if ((!child_alive && elapsed > 3000) || elapsed > 15000) break;
+                }
             }
             loader_log(LOG_INFO, "已停止监视子进程（目标程序继续运行）");
         }
+        if (hTarget) CloseHandle(hTarget);
     } else {
         wchar_t target_dir[MAX_PATH];
         wcscpy_s(target_dir, MAX_PATH, cfg->target);
@@ -1014,6 +1315,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     }
     case WM_APP_STATE: {
         set_running_ui(FALSE);
+        if (g_silent) {
+            /* 一键模式：网易云退出且子进程稳定后，启动器随之退出 */
+            append_log(wParam ? LOG_OK : LOG_WARN,
+                       wParam ? L"任务完成。" : L"任务未成功完成，请查看上方错误提示。");
+            PostQuitMessage(wParam ? 0 : 3);
+            return 0;
+        }
         append_log(wParam ? LOG_OK : LOG_WARN,
                    wParam ? L"任务完成。" : L"任务未成功完成，请查看上方错误提示。");
         return 0;
@@ -1035,8 +1343,47 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 }
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nCmdShow) {
-    (void)hPrev; (void)lpCmdLine;
+    (void)hPrev;
     setlocale(LC_ALL, ".UTF8");
+
+    /* 一键模式（默认）：自动定位网易云音乐并后台注入，找不到路径才弹框。
+       --gui 打开完整设置界面；--help 查看说明。chromatic-loader.exe 控制台
+       注入器仍保留在同目录，供需要精确控制的高级用户使用。 */
+    {
+        int want_gui = 0, want_help = 0;
+        wchar_t *ctx = NULL;
+        wchar_t *tok = wcstok_s(lpCmdLine, L" \t", &ctx);
+        while (tok) {
+            if (_wcsicmp(tok, L"--gui") == 0 || _wcsicmp(tok, L"-g") == 0) want_gui = 1;
+            else if (_wcsicmp(tok, L"--help") == 0 || _wcsicmp(tok, L"-h") == 0) want_help = 1;
+            tok = wcstok_s(NULL, L" \t", &ctx);
+        }
+        if (want_help) {
+            MessageBoxW(NULL,
+                        L"Chromatic Cloud 启动器\n\n"
+                        L"默认（无参数）：自动定位网易云音乐 → 后台注入 → 网易云关闭后自动退出。\n"
+                        L"未找到网易云时弹出提示，手动选择 cloudmusic.exe 并记住。\n\n"
+                        L"--gui    打开完整设置界面（手动选择目标 / 参数 / 附加进程）\n"
+                        L"--help   显示本说明\n\n"
+                        L"控制台版注入器 chromatic-loader.exe 保留在同一目录，\n"
+                        L"支持 --exe / --attach / --dll 等参数。",
+                        L"用法", MB_OK | MB_ICONINFORMATION);
+            return 0;
+        }
+        if (!want_gui) {
+            loader_set_log(gui_log, NULL);
+            g_brushGround = CreateSolidBrush(COL_GROUND);
+            g_brushWell = CreateSolidBrush(COL_WELL);
+            g_brushSurface = CreateSolidBrush(COL_SURFACE);
+            g_hStopEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+            INITCOMMONCONTROLSEX icc;
+            icc.dwSize = sizeof(icc);
+            icc.dwICC = ICC_STANDARD_CLASSES;
+            InitCommonControlsEx(&icc);
+            return one_click_run(hInst, nCmdShow);
+        }
+    }
+
     loader_set_log(gui_log, NULL);
 
     INITCOMMONCONTROLSEX icc;

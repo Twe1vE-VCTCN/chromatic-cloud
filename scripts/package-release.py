@@ -16,7 +16,8 @@ PORTABLE_DIR_NAME = "Chromatic Cloud"
 
 PORTABLE_CONFIG = """\
 # Chromatic Cloud 便携版启动器配置（UTF-8）
-# 首次运行请点击「浏览…」选择网易云音乐安装目录下的 cloudmusic.exe（路径会自动保存）
+# target 留空时启动器自动定位网易云音乐（正在运行的实例 → 注册表 → 常见路径）；
+# 全部失败时弹窗让你选择 cloudmusic.exe，选择后保存到这里并永久记住。
 target=
 args=
 dll=chromatic.dll

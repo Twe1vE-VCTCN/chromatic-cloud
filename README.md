@@ -19,8 +19,8 @@
 
 | 发行形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 安装版 | `ChromaticCloud-v0.3.0-Setup.exe` | 自动探测网易云音乐安装路径并写入 `config.ini`，安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
-| 便携版 | `ChromaticCloud-v0.3.0-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat` 即可；首次运行在启动器中点击「浏览…」选择 `cloudmusic.exe` 并保存 |
+| 安装版 | `ChromaticCloud-v0.4.0-Setup.exe` | 安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
+| 便携版 | `ChromaticCloud-v0.4.0-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat`（或直接双击 `chromatic-launcher.exe`）即可 |
 
 ### 网易云音乐专用包（开箱即用）
 
@@ -28,11 +28,12 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `run.bat` | **推荐**。启动中文 GUI 启动器，点击「启动并注入」即可 |
+| `run.bat` | **推荐**。一键启动：自动定位网易云音乐并后台注入，全程无需操作 |
 | `run-console.bat` | 控制台启动器，便于查看注入与脚本日志；目标路径在批处理内的 `--exe` 参数中指定 |
 | `chromatic.dll` | 注入内核（CEF 72 适配版） |
-| `chromatic-launcher.exe` / `chromatic-loader.exe` | GUI / 控制台加载器 |
-| `config.ini` | GUI 启动器读写的目标路径与加载参数，仓库内 `target=` 留空；首次运行点「浏览…」选择 `cloudmusic.exe` 即可（或直接编辑该文件） |
+| `chromatic-launcher.exe` | **一键启动器**（双击即用，自动定位路径后台注入；`--gui` 打开完整设置界面，`--help` 查看说明） |
+| `chromatic-loader.exe` | 控制台注入器，保留给需要精确控制的高级用户（`--exe` / `--attach` / `--dll` 等） |
+| `config.ini` | 目标路径与加载参数；`target=` 留空时一键模式自动探测（运行实例 → 注册表 → 常见路径），找不到会弹窗让你选一次并永久记住 |
 | `symbols.json` | 预置符号缓存，保证首次运行即热启动 |
 | `scripts/00_plugin_host.js` | BetterNCM 兼容插件宿主（扫描插件并生成静态资源，主文档仅注入一个外部 loader 标签） |
 | `scripts/example.js` | 宿主脚本示例（默认注释禁用） |
@@ -41,9 +42,10 @@
 
 使用步骤：
 
-1. 双击 `run.bat` 打开中文 GUI 启动器。
-2. 在「目标程序」一栏确认或点击「浏览…」选择网易云音乐的 `cloudmusic.exe`，路径会自动保存到包内 `config.ini` 的 `target=` 项；也可以直接编辑 `config.ini`。
-3. 点击「启动并注入」，按提示允许管理员权限。网易云音乐左上角的原生 logo 被圆形 Chromatic Cloud 图标替换即表示注入成功；点击该圆形图标可打开插件管理面板。
+1. 双击 `run.bat`（或 `chromatic-launcher.exe`）即可：启动器自动定位网易云音乐（上次记住的路径 → 正在运行的实例 → 注册表 → 常见安装路径）并在后台注入，无窗口、无需任何操作；网易云音乐关闭后启动器自动退出。
+2. 只有在所有自动探测都失败时才会弹出提示框，选择一次 `cloudmusic.exe` 后永久记住，之后仍旧一键直达。
+3. 高级用法：`chromatic-launcher.exe --gui` 打开完整设置界面（手动选择目标、启动参数、附加进程）；同目录的 `chromatic-loader.exe` 控制台注入器支持 `--exe / --attach / --dll` 等参数。
+4. 注入成功的标志：网易云音乐左上角的原生 logo 被圆形 Chromatic Cloud 图标替换；点击该圆形图标可打开插件管理面板。一键模式的运行日志写在启动器目录的 `chromatic-launcher.log`。
 4. 每次启动时，批处理都会把包内的 `scripts\*.js`、`plugins\`、`packages\` 与 `symbols.json` 同步到用户目录，因此只需修改包内对应目录即可生效。同步目标目录为：
 
 ```text

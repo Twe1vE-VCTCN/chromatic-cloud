@@ -1,9 +1,9 @@
 ﻿; Chromatic Cloud installer (Inno Setup 6)
-; Build: ISCC.exe /DMyAppVersion=0.3.0 installer\chromatic-cloud.iss
-; Or run: python scripts\package-release.py 0.3.0
+; Build: ISCC.exe /DMyAppVersion=0.4.0 installer\chromatic-cloud.iss
+; Or run: python scripts\package-release.py 0.4.0
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.0"
+  #define MyAppVersion "0.4.0"
 #endif
 
 #define MyAppName "Chromatic Cloud"
@@ -223,7 +223,7 @@ begin
 
     if (Target = '') and (not WizardSilent) then
       MsgBox('未自动检测到网易云音乐客户端。' + #13#10 +
-        '请启动 Chromatic Cloud，在「目标程序」一栏点击「浏览…」选择 cloudmusic.exe 并保存。',
+        '启动 Chromatic Cloud 后会弹窗让你选择 cloudmusic.exe，选择一次后自动记住。',
         mbInformation, MB_OK);
   end;
 end;
