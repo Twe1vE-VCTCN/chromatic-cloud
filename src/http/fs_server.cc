@@ -402,7 +402,15 @@ void handle_static(SOCKET s, const request &req) {
   std::error_code ec;
   fs::path target = base;
   if (fs::is_directory(base, ec) && !sub.empty()) {
-    target = base / from_utf8(url_decode(sub));
+    // BetterNCM's BETTERNCM_FILES_PATH consumers build URLs by string
+    // concatenation with Windows separators (pluginPath minus the data dir,
+    // e.g. "\plugins\Foo\index.html"). Normalize backslashes and any leading
+    // slashes so the join stays inside the mount instead of re-rooting.
+    std::string rel = url_decode(sub);
+    for (char &c : rel) c = c == '\\' ? '/' : c;
+    size_t first = rel.find_first_not_of('/');
+    rel = first == std::string::npos ? std::string() : rel.substr(first);
+    if (!rel.empty()) target = base / from_utf8(rel);
   }
   fs::path canonical = fs::weakly_canonical(target, ec);
   fs::path canonical_base = fs::weakly_canonical(base, ec);
@@ -640,6 +648,28 @@ void handle_api(SOCKET s, const request &req) {
     cfg[query_param(q, "key")] = query_param(q, "value");
     save_bn_config(cfg);
     ok();
+    return;
+  }
+  if (p == "/api/app/exec") {
+    // BetterNCM-compatible exec: spawn the command detached with no console
+    // window and report the new PID. Callers (HideLyric daemon, InfLink RPC
+    // launcher, taskbar_lyrics_extension font probe) only check truthiness.
+    std::wstring wcmd = utils::utf8_to_wstring(query_param(q, "cmd"));
+    if (wcmd.empty()) { fail("empty command"); return; }
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi{};
+    BOOL created = CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, FALSE,
+                                  CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    if (!created) {
+      fail("CreateProcess failed (" + std::to_string(GetLastError()) + ")");
+      return;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    ok(std::to_string(pi.dwProcessId));
     return;
   }
   if (p == "/api/app/open_file_dialog") {

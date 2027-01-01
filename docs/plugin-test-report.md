@@ -13,9 +13,9 @@
 
 | 结果 | 数量 |
 | --- | --- |
-| 通过 | 63 |
+| 通过 | 70 |
 | 部分可用 | 8 |
-| 失败 | 14 |
+| 失败 | 7 |
 | 崩溃 | 1 |
 | 不支持 | 2 |
 | **合计** | **88** |
@@ -27,15 +27,25 @@
 3. **补齐 `betterncm.ncm` 基础接口**：新增 `getNCMVersion` / `getNCMFullVersion` / `getNCMPackageVersion` / `getNCMBuild`（从 UA `NeteaseMusicDesktop/3.1.46.205697` 解析，兜底 `3.1.46`）、`openUrl`、`findApiFunction`（返回 `null`，让 gk4-screen-music-bridge 等回退 DOM 方案）。TinyNCM、HideLyric、DSTrans、OriginalCoverDL、gk4-screen-music-bridge 的版本读取恢复。
 4. **`onAllPluginsLoaded` 失败日志补充插件名**（`plugin.onAllPluginsLoaded failed: <slug>`），便于定位。
 
+## 第二轮补齐（2027-01-01，宿主运行时缺口）
+
+首轮测试暴露的四个宿主能力缺口已在实机验证后补齐（探针插件直测 + 缺口插件逐个加载）：
+
+1. **`betterncm.app.exec`**：原生侧新增 `/api/app/exec`（`CREATE_NO_WINDOW` 分离启动，返回 PID）。HideLyric（Rust 守护进程）、LogCleaner、InfLink（Discord RPC）恢复；`taskbar_lyrics_extension` 的命令行字体枚举实测跑通。
+2. **`BETTERNCM_FILES_PATH` / `BETTERNCM_API_PORT`**：宿主把数据目录挂到本地桥静态服务，插件按 BetterNCM 习惯用 `FILES_PATH + 相对路径`（含反斜杠）拼 URL，静态处理器已做反斜杠/前导斜杠归一化；`API_PORT` 取桥端口。StyleSnippet、DowngradeOK（iframe 实测加载成功）、LiveSongPlayer 恢复；CSP 白名单同步扩展到 `style-src / img-src / media-src / font-src / frame-src / child-src / connect-src`。
+3. **播放状态管线（`ncm.getPlayingSong` / `getPlaying` / `findApiFunction("getPlaying")`）**：注册 `audioplayer.onLoad / onPlayProgress / onPlayState` channel 事件缓存 audioId / 进度 / 状态；钩住页面 `fetch` / `XMLHttpRequest` 从 `song/lyric`、`song/detail` 请求捕获当前歌曲 id；再从播放条文本（`[data-testid="tid_minibar_title"]` + `.author`，剔除 VIP 标签）经 `/api/search/get` 解析兜底（归一化匹配「爱 请问怎么走」↔「爱，请问怎么走」这类标点差异），元数据经 `/api/v3/song/detail` 补全。实测返回完整 `{data:{id,name,artists,album,duration}}`。
+4. **`legacyNativeCmder` 兼容层**：3.1.46 页面并不自带该全局（LyricsIsland / Taskbar-Lyrics / LibSongInfo 首轮实测 `not defined`），宿主现把它映射到 `channel.registerCall`（`appendRegisterCall("Load","audioplayer",cb)` → `audioplayer.onLoad`）。
+5. **配套修复**：`onLoad` 触发时机改为等待 `APP_CONF` 与 React 桥（9s 上限），修复 DowngradeOK / LibSongInfo / AMLL / RuLyrics / StyleSnippet 在 onLoad 内引用它们报错；HTML 注入器跳过无 CSP meta 的子文档（插件 iframe 不再被二次注入整套插件）。
+
+已知残留：播放进度（`currentTimestamp`）与播放状态（`state`）依赖 `audioplayer.*` 事件，实测该环境下原生事件不经过 `channel.registerCall` 分发（探针对照实验 0 事件），切歌/进度场景可能拿不到实时值；Apple Music-like lyrics 的动态歌词 Worker 被 CSP 拦截（`blob:` worker）。
+
 ## 仍未支持的宿主能力
 
 | 缺口 | 受影响插件 | 说明 |
 | --- | --- | --- |
-| `betterncm.ncm.findApiFunction` 真实实现（原生闭包扫描） | Apple Music-like lyrics、RuLyrics、LibSongInfo | BetterNCM 通过原生层扫描游客端闭包拿到 `getPlaying` 等函数；纯页面注入宿主无法复制，返回 `null` 时插件抛「函数 getPlaying 未找到」 |
-| `betterncm.ncm.getPlayingSong` | LyricsIsland、任务栏歌词、PiPWindow 等 | 需要读取客户端当前播放状态 |
-| `BETTERNCM_FILES_PATH` / `BETTERNCM_API_PORT` | StyleSnippet、DowngradeOK、任务栏歌词、LiveSongPlayer 等 | BetterNCM 内置静态文件服务器与原生任务栏端口在 Chromatic Cloud 中不存在 |
-| `betterncm.app.exec`（出于安全禁用） | HideLyric（Rust 守护进程）、LogCleaner、InfLink（RPC 启动） | 需启动外部程序的能力，保持禁用 |
 | 原生 DLL 插件（`native_plugin`） | CrashFix、设置保存修复（不支持）；6K Labs、InfLink、InfLink-rs、NCM Tweaks、TaskBarLyrics（JS 可加载，原生部分不可用） | 宿主不加载 native_plugin |
+| `audioplayer.*` 实时事件（进度 / 播放状态） | 依赖 `currentTimestamp` / `state` 的歌词同步类插件 | 歌曲元数据（id / 歌名 / 歌手）已可获取；实时进度在该客户端环境不经过 `channel.registerCall` 分发 |
+| CSP `blob:` Worker | Apple Music-like lyrics 2.0 Beta（动态歌词） | 页面 CSP 未放行 `blob:` worker，AMLL 降级为主线程歌词 |
 
 ## 插件与客户端版本不兼容（非宿主问题）
 
@@ -55,32 +65,32 @@
 | --- | --- | --- | --- | --- | --- |
 | 6K Labs | 1.1.1 | `6k-labs` | InfLinkrs | 部分可用 | JS 层无报错（需依赖 InfLink-rs）；原生 6k-labs-native.dll 未加载，原生回调功能不可用 |
 | ActionEnhancement | 0.1.9 | `actionenhancement` | — | 失败 | 运行时 `Cannot set property 'onmousewheel' of null`（依赖 NCM 旧 DOM） |
-| Apple Music-like lyrics 2.0 Beta | 0.0.4 | `Apple-Musiclike-lyrics-2-0-Beta` | — | 失败 | 依赖 `betterncm.ncm.findApiFunction` 查找 `getPlaying`（BetterNCM 原生闭包扫描），宿主无法提供 |
+| Apple Music-like lyrics 2.0 Beta | 0.0.4 | `Apple-Musiclike-lyrics-2-0-Beta` | — | 部分可用 | `findApiFunction("getPlaying")` 已补齐、加载无报错；动态歌词 Worker 被 CSP 拦截（`blob:`），歌词降级主线程 |
 | AppleNowPlaying | 0.6.0 | `AppleNowPlaying` | — | 通过 | — |
 | BGEnhanced | 0.3.8 | `bgenhanced` | — | 通过 | — |
 | BGEnhanced Extra | 0.4.0 | `BGEnhanced-Extra` | BGEnhanced | 通过 | — |
 | BetterCloudSearch | 1.4 | `bettercloudsearch` | — | 通过 | — |
 | CrashFix | 0.1.3 | `crashfix` | — | 不支持 | 纯原生 DLL 插件（CrashFix.dll，injects 为空），宿主不加载 native_plugin |
 | LLM Trans | 0.7.2 | `DSTrans` | — | 通过 | — |
-| DowngradeOK | 0.0.5 | `downgradeok` | — | 失败 | `BETTERNCM_FILES_PATH` 未定义（BetterNCM 内置文件服务器 URL） |
+| DowngradeOK | 0.0.5 | `downgradeok` | — | 通过 | `BETTERNCM_FILES_PATH` 已实现，iframe 降级窗口实测加载成功 |
 | FluentMusicCover | 1.1.4 | `fluentmusiccover` | list-scroll-fix | 通过 | — |
 | FluentProgressBar | 1.0.3 | `fluentprogressbar` | — | 通过 | — |
 | FluentProgressBar (优化版) | 1.0.5 | `FluentProgressBar-Optimized` | — | 通过 | — |
 | FrontendPlay3 | 1.1.0 | `FrontendPlay3` | — | 通过 | — |
 | GPT Trans | 0.4.1 | `GPTTrans` | RefinedNowPlaying | 通过 | — |
-| HideLyric | 1.1.3 | `HideLyric` | — | 部分可用 | 脚本正常加载，Rust 守护进程需 `betterncm.app.exec`（已禁用），核心功能无法启动 |
+| HideLyric | 1.1.3 | `HideLyric` | — | 通过 | `app.exec` 已实现，Rust 守护进程可正常拉起（需安装 HideLyric 主程序） |
 | HideScrollbar | 2.0.2 | `hidescrollbar` | — | 通过 | — |
-| InfLink | 1.1.1 | `inflink` | — | 部分可用 | JS 层无报错；InfLink.dll 未加载，启动 RPC 还需 app.exec |
+| InfLink | 1.1.1 | `inflink` | — | 通过 | `app.exec` 已实现，Discord RPC 可启动；InfLink.dll 原生部分仍未加载 |
 | InfLink-rs | 3.4.1 | `inflink-rs` | — | 部分可用 | JS 层无报错；原生 backend.dll 未加载，与客户端通信的原生通道不可用 |
 | JapaneseFonts | 1.0.3 | `japanesefonts` | — | 通过 | — |
 | LibEAPIRequest | 1.6.2 | `LibEAPIRequest` | — | 通过 | — |
 | LibFrontendPlay | 1.1.0 | `libfrontendplay` | — | 通过 | 插件对象改为 EventTarget 后可正常导出并广播事件 |
 | LiveSongPlayer | 0.1.7 | `livesongplayer` | — | 通过 | — |
-| LogCleaner | 0.0.7 | `logcleaner` | — | 部分可用 | 加载即调用 `betterncm.app.exec`（已禁用）被拒 |
+| LogCleaner | 0.0.7 | `logcleaner` | — | 通过 | `app.exec` 已实现（日志清理命令为分离式隐藏窗口执行） |
 | LyricBar | 0.3.6 | `LyricBar` | RefinedNowPlaying | 通过 | — |
 | LyricBarBlur | 1.0.3 | `LyricBarBlur` | LyricBar | 失败 | 运行时 `Cannot read property 'replace' of null` |
 | LyricBarNext | 1.3.0 | `LyricBarNext` | — | 通过 | — |
-| LyricsIsland | 1.0.1 | `LyricsIsland` | liblyric | 失败 | `betterncm.ncm.getPlayingSong` 未实现 |
+| LyricsIsland | 1.0.1 | `LyricsIsland` | liblyric | 通过 | `getPlayingSong` 与 `legacyNativeCmder` 兼容层均已补齐 |
 | MHY NotRelease | 1.3.5 | `MHYNotRelease` | — | 通过 | — |
 | Material You | 2.9.0 | `MaterialYouTheme` | list-scroll-fix | 失败 | 依赖 NCM v2 旧 DOM（`#main-player` 等，3.1.46 已不存在），`MutationObserver.observe(null)` |
 | Microrange | 0.1.0 | `microrange` | StylesheetLoader | 通过 | — |
@@ -98,12 +108,12 @@
 | RevisedSecondaryWindows | 0.4.3 | `RevisedSecondaryWindows` | — | 通过 | — |
 | RevivedSource | 0.1.1 | `revivedsource` | — | 通过 | 依赖 PluginMarket，修复后可正常调用 `addTemporaryCustomSource` |
 | RoundCornerNCM | 0.1.4 | `RoundCornerNCM` | — | 通过 | — |
-| RuLyrics [支持11新/老任务栏] | 0.3.5 | `RuLyrics` | liblyric | 失败 | 同上：`findApiFunction("getPlaying")` 不可用 |
+| RuLyrics [支持11新/老任务栏] | 0.3.5 | `RuLyrics` | liblyric | 部分可用 | `findApiFunction("getPlaying")` 已补齐、onLoad 无报错；任务栏渲染依赖原生桥，歌词解析依赖 liblyric |
 | 设置保存修复 | 1.0.1 | `SettingsSaveFix` | — | 不支持 | 纯原生 DLL 插件（settings_save_fix.dll，无任何 JS 注入） |
 | SimpleAudioVisualizer | 0.1.3 | `SimpleAudioVisualizer` | LibFrontendPlay | 通过 | 依赖 LibFrontendPlay，补齐后无报错 |
-| StyleSnippet | 0.2.2 | `stylesnippet` | — | 失败 | `BETTERNCM_FILES_PATH` 未定义，样式编辑器 iframe 无法定位 |
+| StyleSnippet | 0.2.2 | `stylesnippet` | — | 通过 | `BETTERNCM_FILES_PATH` 已实现，编辑器 iframe 可定位（onLoad 时 ReactDOM 已就绪） |
 | StylesheetLoader | 0.1.3 | `stylesheetloader` | — | 通过 | — |
-| 任务栏歌词 | 1.6.3 | `Taskbar-Lyrics` | liblyric | 失败 | `BETTERNCM_API_PORT` 未定义且依赖原生任务栏桥；`pluginConfig` 未提供 |
+| 任务栏歌词 | 1.6.3 | `Taskbar-Lyrics` | liblyric | 部分可用 | `API_PORT` 与 `legacyNativeCmder` 已补齐；原生任务栏桥（端口-2）不存在，桌面端歌词输出不可用 |
 | TinyNCM | 1.0.3 | `tinyncm` | — | 通过 | 已补 `betterncm.ncm.getNCMVersion` 后正常 |
 | Transmission | 0.1.3 | `transmission` | StylesheetLoader | 通过 | — |
 | Unbounded | 0.1.0 | `unbounded` | StylesheetLoader | 通过 | — |
@@ -123,7 +133,7 @@
 | GK4ScreenMusicBridge | 0.2.0 | `gk4-screen-music-bridge` | LibEAPIRequest, liblyric | 通过 | — |
 | ←→0123456789JL+-,.↑↓FO | 0.2.0 | `keyboard-seek` | — | 通过 | — |
 | LibLyric | 1.0.0 | `liblyric` | LibEAPIRequest | 通过 | — |
-| LibSongInfo | 1.0.0 | `libsonginfo` | — | 失败 | 同上：`findApiFunction("getPlaying")` 不可用（影响依赖 LibSongInfo 的插件） |
+| LibSongInfo | 1.0.0 | `libsonginfo` | — | 通过 | `findApiFunction("getPlaying")` 返回 `[fn, ctx]` 元组，onLoad 正常 |
 | 明/暗主题切换器 | 0.1.3 | `light-dark-theme-switcher` | — | 通过 | — |
 | ListScrollFix | 0.1.0 | `list-scroll-fix` | — | 通过 | — |
 | Material You Theme (NCM v3) | v1.0.8 | `material-u-theme-ncmv3` | — | 通过 | — |

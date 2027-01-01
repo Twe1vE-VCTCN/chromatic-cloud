@@ -74,6 +74,21 @@ const RUNTIME_BOOTSTRAP = String.raw`
     return { status: xhr.status, text: xhr.responseText };
   }
 
+  // BetterNCM compat globals. BETTERNCM_API_PORT is the local bridge port;
+  // BETTERNCM_FILES_PATH is a URL prefix that serves files inside the data
+  // directory (StyleSnippet, DowngradeOK, LiveSongPlayer and InfLink build
+  // URLs as FILES_PATH + pluginPath-minus-dataPath + "/index.html").
+  var apiPortMatch = /:([0-9]+)/.exec(apiBase || "");
+  window.BETTERNCM_API_PORT = apiPortMatch ? parseInt(apiPortMatch[1], 10) : 0;
+  var betterncmFilesPath = "";
+  try {
+    var mountedDataDir = syncRequest("/fs/mount_dir?path=" + e(dataPath)).text;
+    if (mountedDataDir && mountedDataDir.indexOf("http") === 0) {
+      betterncmFilesPath = mountedDataDir + "/";
+    }
+  } catch (err) {}
+  window.BETTERNCM_FILES_PATH = betterncmFilesPath;
+
   function propUrl(path) {
     return "/fs/get_properties?path=" + e(path);
   }
@@ -176,8 +191,15 @@ const RUNTIME_BOOTSTRAP = String.raw`
     takeBackgroundScreenshot: function () {
       return Promise.reject(new Error("takeBackgroundScreenshot is not supported"));
     },
-    exec: function () {
-      return Promise.reject(new Error("betterncm.app.exec is disabled in Chromatic Cloud"));
+    exec: function (cmd) {
+      // BetterNCM spawns the command detached and exposes the PID. Callers
+      // (HideLyric daemon, InfLink RPC, LogCleaner, taskbar_lyrics_extension)
+      // only check that the promise resolves truthy.
+      return betterncmFetch("/app/exec?cmd=" + e(String(cmd === undefined ? "" : cmd)))
+        .then(function (r) {
+          if (r.status !== 200) throw new Error("betterncm.app.exec failed");
+          return r.text();
+        });
     }
   };
 
@@ -337,6 +359,318 @@ const RUNTIME_BOOTSTRAP = String.raw`
     var uaVer = /NeteaseMusicDesktop\/([0-9]+(?:\.[0-9]+)*)/i.exec(navigator.userAgent || "");
     if (uaVer) ncmVersion = uaVer[1];
   } catch (err) {}
+  // ---- Playback state (betterncm.ncm.getPlayingSong / getPlaying / findApiFunction("getPlaying")) ----
+  // The NetEase page ships "channel" (native bridge; LibFrontendPlay hooks the
+  // same surface) and "APP_CONF". We cache the audio id / duration / progress
+  // / play state from audioplayer.* channel events and resolve song metadata
+  // through the client's own /api/v3/song/detail endpoint (same trick as
+  // AMLL), with the player bar text as the immediate fallback.
+  var playback = {
+    audioId: "", durationMs: 0, progress: 0, loadProgress: 0, playState: 0,
+    apiSongId: 0, lyricSongId: 0,
+    songData: null, songDataId: 0, detailFetched: {},
+    barKey: "", barResolveId: 0
+  };
+
+  // Song id sources, strongest first: audioplayer channel events, song ids
+  // seen on the page's own song/lyric/detail API calls (hooked below), then
+  // the player bar text resolved through the client search endpoint.
+  function playbackSongId() {
+    if (playback.audioId) {
+      var n = parseInt(String(playback.audioId).split(",")[0], 10);
+      if (n > 0) return n;
+    }
+    if (playback.lyricSongId > 0) return playback.lyricSongId;
+    if (playback.apiSongId > 0) return playback.apiSongId;
+    return 0;
+  }
+
+  // Bar text and search results can differ in punctuation ("爱 请问怎么走" vs
+  // "爱，请问怎么走"), so compare with punctuation stripped.
+  function songNamesMatch(a, b) {
+    var na = normName(a), nb = normName(b);
+    if (!na || !nb) return false;
+    return na.indexOf(nb) >= 0 || nb.indexOf(na) >= 0;
+  }
+  function normName(s) {
+    return String(s || "").toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/g, "");
+  }
+
+  // The player bar shows the current song as plain text (no song id in the
+  // 3.1.46 DOM): song name under [data-testid="tid_minibar_title"] /
+  // .vinly-title, artist inside .author.
+  function barText(el) {
+    if (!el) return "";
+    var clone = el.cloneNode(true);
+    var junk = clone.querySelectorAll('[class*="vip"], [class*="tag"]');
+    for (var i = 0; i < junk.length; i++) junk[i].remove();
+    return (clone.textContent || "").trim();
+  }
+
+  function parseSongFromBar() {
+    try {
+      var nameEl = document.querySelector('[data-testid="tid_minibar_title"] .vinly-title') ||
+        document.querySelector('.vinly-title') ||
+        document.querySelector('[data-testid="tid_minibar_title"]');
+      var name = barText(nameEl);
+      if (!name) return null;
+      var artists = [];
+      var container = document.querySelector('[data-testid="tid_minibar_title"]');
+      if (container) {
+        var wrap = container.closest('[class*="info-wrapper"]') || container.parentElement;
+        var authorEl = wrap ? wrap.querySelector('.author span') : null;
+        var authorName = barText(authorEl);
+        if (authorName) artists.push({ id: 0, name: authorName });
+      }
+      return {
+        id: 0,
+        name: name,
+        artists: artists,
+        album: {},
+        duration: playback.durationMs || 0
+      };
+    } catch (err) { return null; }
+  }
+
+  // Resolve the bar text to a song id (and full metadata) through the
+  // client's own search endpoint; cached per song+artist key.
+  function resolveBarSong() {
+    var bar = parseSongFromBar();
+    if (!bar || !bar.name) return;
+    var key = bar.name + "|" + (bar.artists.length ? bar.artists[0].name : "");
+    if (key === playback.barKey) return;
+    playback.barKey = key;
+    var url = null;
+    try {
+      var domain = (window.APP_CONF && window.APP_CONF.domain) || "https://music.163.com";
+      url = domain + "/api/search/get?s=" + encodeURIComponent(bar.name + " " + (bar.artists.length ? bar.artists[0].name : "")) + "&type=1&limit=3";
+    } catch (err) { return; }
+    fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+      var s = d && d.result && d.result.songs && d.result.songs[0];
+      if (!s || !s.id) return;
+      playback.songData = {
+        id: s.id,
+        name: s.name || bar.name,
+        artists: s.artists || bar.artists,
+        album: s.album || {},
+        duration: s.duration || 0
+      };
+      playback.songDataId = s.id;
+    }).catch(function () { playback.barKey = ""; });
+  }
+
+  // Watch the page's own API traffic: song/lyric requests target the playing
+  // song exactly, song/detail carries the id in either ?id= or ?c=[{"id":..}].
+  function noteApiUrl(url) {
+    try {
+      if (url.indexOf("song") < 0) return;
+      var idFromQuery = function (u) {
+        var m = /[?&]id=(\d+)/.exec(u);
+        return m ? parseInt(m[1], 10) : 0;
+      };
+      var idFromC = function (u) {
+        var m = /c=([^&]+)/.exec(u);
+        if (!m) return 0;
+        try {
+          var arr = JSON.parse(decodeURIComponent(m[1]));
+          if (arr && arr[0] && arr[0].id) return parseInt(arr[0].id, 10) || 0;
+        } catch (err) {}
+        return 0;
+      };
+      if (/\/api\/song\/lyric|song\/lyric\/|\/api\/v1\/song\/lyric/.test(url)) {
+        var lid = idFromQuery(url);
+        if (lid > 0) playback.lyricSongId = lid;
+        return;
+      }
+      if (/song\/detail|\/api\/v3\/song\//.test(url)) {
+        var did = idFromQuery(url) || idFromC(url);
+        if (did > 0) playback.apiSongId = did;
+      }
+    } catch (err) {}
+  }
+
+  (function installNetHooks() {
+    if (window.__ccNetHooked) return;
+    window.__ccNetHooked = true;
+    try {
+      var origFetch = window.fetch;
+      if (typeof origFetch === "function") {
+        window.fetch = function (input) {
+          try {
+            noteApiUrl(typeof input === "string" ? input : (input && input.url) || "");
+          } catch (err) {}
+          return origFetch.apply(this, arguments);
+        };
+      }
+    } catch (err) {}
+    try {
+      var origOpen = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (method, url) {
+        try { noteApiUrl(String(url || "")); } catch (err) {}
+        return origOpen.apply(this, arguments);
+      };
+    } catch (err) {}
+  })();
+
+  function fetchSongDetail(id) {
+    if (!id || playback.detailFetched[id]) return;
+    playback.detailFetched[id] = true;
+    var url = null;
+    try {
+      var domain = (window.APP_CONF && window.APP_CONF.domain) || "https://music.163.com";
+      url = domain + "/api/v3/song/detail?c=" + encodeURIComponent('[{"id":' + id + '}]');
+    } catch (err) { return; }
+    fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+      var s = d && d.songs && d.songs[0];
+      if (!s || !s.id) return;
+      playback.songData = {
+        id: s.id,
+        name: s.name || "",
+        artists: s.artists || [],
+        album: s.album || {},
+        duration: s.duration || 0
+      };
+      playback.songDataId = s.id;
+    }).catch(function () { delete playback.detailFetched[id]; });
+  }
+
+  function playingSongObject() {
+    var id = playbackSongId();
+    if (!id) {
+      // No exact id yet: resolve the player bar text in the background and
+      // return the immediate bar data so callers can at least read the name.
+      var bar = parseSongFromBar();
+      if (!bar || !bar.name) return null;
+      resolveBarSong();
+      if (playback.songData && playback.songData.id && songNamesMatch(bar.name, playback.songData.name)) {
+        var cached = playback.songData;
+        return songObject(cached, cached.id);
+      }
+      return songObject(bar, 0);
+    }
+    var data = (playback.songData && playback.songDataId === id) ? playback.songData : null;
+    if (!data) {
+      fetchSongDetail(id);
+      data = parseSongFromBar() || { id: id, name: "", artists: [], album: {}, duration: playback.durationMs || 0 };
+      if (data.id !== id) data.id = id;
+    }
+    return songObject(data, id);
+  }
+
+  function songObject(data, id) {
+    if (!data.duration && playback.durationMs) data.duration = playback.durationMs;
+    var duration = data.duration || playback.durationMs;
+    var progress = playback.progress;
+    if (!progress) {
+      try {
+        var audio = document.querySelector("audio");
+        if (audio && audio.currentTime) progress = audio.currentTime * 1000;
+      } catch (err) {}
+    }
+    return {
+      data: data,
+      track: data,
+      id: id,
+      name: data.name,
+      duration: duration,
+      currentTimestamp: progress,
+      state: playback.playState,
+      isPlaying: playback.playState === 1,
+      originFromTrack: { track: { tid: id, data: data, duration: duration } }
+    };
+  }
+
+  function initPlaybackTracking() {
+    var tries = 0;
+    var iv = setInterval(function () {
+      var done = false;
+      try {
+        if (window.channel && typeof window.channel.registerCall === "function") {
+          done = true;
+          window.channel.registerCall("audioplayer.onLoad", function (audioId, meta) {
+            playback.audioId = String(audioId === undefined ? "" : audioId);
+            if (meta && meta.duration) playback.durationMs = Number(meta.duration) * 1000;
+            fetchSongDetail(playbackSongId());
+          });
+          window.channel.registerCall("audioplayer.onPlayProgress", function (audioId, progress, loadProgress) {
+            if (progress !== undefined && progress !== null && !isNaN(Number(progress))) {
+              playback.progress = Number(progress);
+            }
+            if (loadProgress !== undefined && loadProgress !== null && !isNaN(Number(loadProgress))) {
+              playback.loadProgress = Number(loadProgress);
+            }
+          });
+          window.channel.registerCall("audioplayer.onPlayState", function (audioId, state, code) {
+            if (typeof code === "number" && code) playback.playState = code;
+            else if (typeof state === "number" && state) playback.playState = state;
+          });
+          fetchSongDetail(playbackSongId());
+        }
+      } catch (err) {}
+      if (done || ++tries > 100) clearInterval(iv);
+    }, 100);
+  }
+  initPlaybackTracking();
+
+  // Warm the metadata cache for the current song even when no channel event
+  // fired (playback resumed before the host registered its listeners).
+  (function pollPlayback() {
+    var tries = 0;
+    var iv = setInterval(function () {
+      tries++;
+      try {
+        var id = playbackSongId();
+        if (id) fetchSongDetail(id);
+        else resolveBarSong();
+      } catch (err) {}
+      if (tries > 100) clearInterval(iv);
+    }, 3000);
+  })();
+
+  // BetterNCM's legacyNativeCmder compatibility shim. Plugins (LibSongInfo,
+  // RuLyrics, LyricsIsland, Taskbar-Lyrics, PiPWindow...) register playback
+  // callbacks through it; the NetEase page itself only exposes "channel".
+  // appendRegisterCall("Load", "audioplayer", cb) maps onto the
+  // "audioplayer.onLoad" channel event and so on.
+  function installLegacyNativeCmder() {
+    var tries = 0;
+    var iv = setInterval(function () {
+      var done = false;
+      try {
+        if (!window.legacyNativeCmder && window.channel && typeof window.channel.registerCall === "function") {
+          var handlers = [];
+          window.legacyNativeCmder = {
+            appendRegisterCall: function (event, channelName, cb) {
+              var mapped = String(channelName) + ".on" + String(event);
+              try {
+                window.channel.registerCall(mapped, cb);
+                handlers.push({ mapped: mapped, cb: cb });
+                return true;
+              } catch (err) { return false; }
+            },
+            appendRemoveCall: function (event, channelName, cb) {
+              for (var i = handlers.length - 1; i >= 0; i--) {
+                if (handlers[i].cb === cb) handlers.splice(i, 1);
+              }
+              return true;
+            },
+            registerCall: function (name, cb) {
+              try { window.channel.registerCall(name, cb); return true; }
+              catch (err) { return false; }
+            },
+            call: function () {
+              try { return window.channel.call.apply(window.channel, arguments); }
+              catch (err) { return undefined; }
+            }
+          };
+          done = true;
+        }
+      } catch (err) {}
+      if (done || ++tries > 100) clearInterval(iv);
+    }, 100);
+  }
+  installLegacyNativeCmder();
+
   var ncmApi = {
     getNCMVersion: function () { return String(ncmVersion).split(".").slice(0, 3).join("."); },
     getNCMFullVersion: function () { return ncmVersion; },
@@ -348,10 +682,17 @@ const RUNTIME_BOOTSTRAP = String.raw`
     openUrl: function (url) {
       try { window.open(String(url || ""), "_blank"); } catch (err) {}
     },
+    getPlayingSong: function () { return playingSongObject(); },
+    getPlaying: function () { return playingSongObject(); },
     // BetterNCM locates NetEase's internal closures through native memory
-    // scanning, which Chromatic Cloud does not provide. Returning null lets
-    // callers such as gk4-screen-music-bridge fall back to DOM based logic.
-    findApiFunction: function () { return null; }
+    // scanning. We answer the one function plugins actually need ("getPlaying")
+    // from cached playback state and return null otherwise, so callers like
+    // gk4-screen-music-bridge fall back to DOM based logic instead of throwing.
+    findApiFunction: function (name) {
+      if (String(name) === "getPlaying") return [playingSongObject, null];
+      return null;
+    },
+    findNativeFunction: function () { return null; }
   };
 
   window.betterncm = {
@@ -522,7 +863,14 @@ const RUNTIME_BOOTSTRAP = String.raw`
     };
     var waitStart = Date.now();
     var waitForShell = function () {
-      if (appShellReady() || Date.now() - waitStart > 4000) {
+      // Plugins commonly read APP_CONF (DowngradeOK, LibSongInfo, AMLL) and
+      // render with window.h / ReactDOM (RuLyrics, StyleSnippet) inside
+      // onLoad. Those appear a beat after the playback footer, so wait for
+      // them too (hard caps keep the old timing when they never show up).
+      var elapsed = Date.now() - waitStart;
+      var shellOk = appShellReady() || elapsed > 4000;
+      var depsOk = (!!(window.h && window.f) && !!window.APP_CONF) || elapsed > 9000;
+      if (shellOk && depsOk) {
         fireLoad();
         // Let onLoad side effects (StylesheetLoader registering loadStylesheet)
         // settle before dependent plugins run their onAllPluginsLoaded.
@@ -791,6 +1139,10 @@ try {
 chrome.blink.add_blink_parse_html_manipulator(html => {
   if (!html.includes("<body") || !html.includes("</html>")) return html
   if (html.includes('data-chromatic-cloud-host="1"')) return html
+  // The main app page carries a CSP meta; plugin-served sub documents
+  // (DowngradeOK / StyleSnippet iframes via BETTERNCM_FILES_PATH) do not, and
+  // re-injecting the whole plugin suite into them breaks their UI.
+  if (!/<meta[^>]+Content-Security-Policy/i.test(html)) return html
 
   // API bridge may start slightly after the QuickJS engine; re-read on demand.
   const api = read_json(join(data_dir, "api.json")) || api_info
@@ -805,14 +1157,19 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
   const current = load_plugins(data_dir)
   const asset_count = write_runtime_assets(data_dir, current, api_info)
   const loader_tag = `<script data-chromatic-cloud-host="1" src="${api_info.static}__cc_loader.js"></script>\n`
-  // NetEase's CSP script-src whitelist does not include 127.0.0.1:<random port>.
-  // Allow only the current local bridge origin so external plugin scripts load.
+  // NetEase's CSP meta whitelist does not include 127.0.0.1:<random port>.
+  // Allow the current local bridge origin for every fetchable context so
+  // plugin scripts, styles, images and BETTERNCM_FILES_PATH iframes load.
   let out_html = html
   if (/<meta[^>]+Content-Security-Policy/i.test(html)) {
-    out_html = out_html.replace(
-      /(<meta[^>]+Content-Security-Policy[^>]*content="script-src\s+)/i,
-      (m) => m + api_info.base + " "
-    )
+    // NOTE: [^>]*? (not [^"]*?) is required to cross the http-equiv="..."
+    // attribute boundary inside the meta tag.
+    for (const dir of ["script-src", "style-src", "img-src", "media-src", "font-src", "frame-src", "child-src", "connect-src"]) {
+      out_html = out_html.replace(
+        new RegExp(`(Content-Security-Policy[^>]*?\\b${dir}\\s+)([^;"])`, "i"),
+        (m, head, firstChar) => head.includes(api_info.base) ? m : head + api_info.base + " " + firstChar
+      )
+    }
   }
   infra.log(`[Chromatic Cloud] Injected ${current.length} plugins (${asset_count} assets) via HTTP loader`)
   return out_html.replace("<body", `${loader_tag}<body`)

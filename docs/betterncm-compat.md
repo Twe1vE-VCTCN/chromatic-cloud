@@ -160,7 +160,7 @@
 
 实测（网易云 3.1.46，测试包放 `packages/` 自动解压）：BGEnhanced、MoTheme 由失败转为可用；MikuPlugin 可加载（其包内缺 CSS）；BetterCloudSearch 不再抛错；MaterialYouTheme 仍失败但原因确认为插件依赖 NCM v2 旧 DOM（`#main-player` / `#pri-skin-gride` / `#skin_default` 均不存在），不是宿主缺口。内置插件（cc-core / cc-skin 等）在该改动下无控制台错误。
 
-尚未补齐：`betterncm.ncm`（`openUrl`、`getPlayingSong`、`getPlaying`、`findApiFunction`、`findNativeFunction`、`getNCMVersion`）、`onConfig` 的 `makeSelect` 等其余 tools、`betterncm_native.audio` FFT、`app.exec`（安全策略禁用）、原生 DLL 插件。
+尚未补齐：`betterncm_native.audio` FFT、`onConfig` 的 `makeSelect` 等其余 tools、原生 DLL 插件。2027-01-01 第二轮补齐：`betterncm.ncm` 全套（`getPlayingSong` / `getPlaying` / `findApiFunction("getPlaying")` / `findNativeFunction` / `openUrl`）、`legacyNativeCmder` 兼容层、全局 `BETTERNCM_API_PORT` / `BETTERNCM_FILES_PATH`、`betterncm.app.exec`（见下节与 `plugin-test-report.md` 第二轮补齐）。
 
 ## 根因与修复优先级
 
@@ -177,12 +177,12 @@
 | P1 | 没有 `plugin.getConfig/setConfig` | 插件对象缺少两个同步读写方法（StylesheetLoader 在设置界面同步读取） | MoTheme 等主题设置、所有 BetterNCM 风格设置界面 | 提供基于 `/app/read_config`、`/app/write_config` 的同步版本（走 `betterncm_native.app`） |
 | P1 | `betterncm.app.getSucceededHijacks()` 缺失 | 调用抛 TypeError（常在 Promise 里被吞） | BetterCloudSearch、FluentMusicCover、RefinedNowPlaying 系列 | 返回 `Promise.resolve([])` 或宿主记录自己的 hijack 列表 |
 | P1 | `betterncm.ncm.openUrl` 缺失 | 26 个插件调用 `betterncm.ncm`，其中最普及的是 `openUrl` | elaina-theme、RevisedSecondaryWindows、LyricBarBlur、BeatSaver、OriginalCoverDL、NCMCommentFilter 等 | 先补 `ncm.openUrl`（`window.open` 或宿主打开外部浏览器），可单独解锁十余个 |
-| P2 | `betterncm.ncm` 其余能力（`getPlayingSong` / `getPlaying` / `findApiFunction` / `findNativeFunction` / `getNCMVersion`） | `betterncm.ncm` 整体不存在 | 任务栏歌词、LyricsIsland、GPTTrans、Play with Bilibili、LibSongInfo、OBS 直播套件、HideLyric、ZoomNCM 等 | 需要接网易云内部 `channel` / `window.ctl.player`，`getNCMVersion` 可先返回 `3.1.46`，`openUrl` 先落地 |
+| P2（已补齐） | `betterncm.ncm` 其余能力（`getPlayingSong` / `getPlaying` / `findApiFunction` / `findNativeFunction` / `getNCMVersion`） | 2027-01-01 补齐：channel 事件 + 网络钩子 + 播放条搜索兜底 | 任务栏歌词、LyricsIsland、GPTTrans、LibSongInfo、OBS 直播套件、HideLyric、ZoomNCM 等 | 见 `plugin-test-report.md` 第二轮补齐 |
 | P2 | `onConfig` 只支持 `{container}` 约定 | 不支持 BetterNCM 1.x 的 `onConfig(tools)`（`makeBtn` / `makeInput` 返回 DOM） | StylesheetLoader、MoTheme 等主题的设置页 | 在 `showConfig` 里检测回调返回值并兼容 `tools` 参数 |
 | P2 | `onAllPluginsLoaded` 触发时机偏早 | 在 `DOMContentLoaded` 即触发，网易云播放栏尚未挂载 | MaterialYouTheme、以及所有在 onLoad 里直接操作播放栏 DOM 的插件 | 触发前等 `#root` 渲染或 `.brt` 出现（带 2–3 秒超时兜底） |
 | P2 | `betterncm_native.audio`（FFT）缺失 | 无 | Apple Music-like lyrics、LibFrontendPlay、FrontendPlay3 | 需要宿主侧提供频谱数据 |
 | P3 | 原生插件 `native_plugin.call` | 桩实现返回 `undefined` | 9 个原生插件（InfLink、InfLink-rs、6K Labs、CppLyrics、RuLyrics、NCM Tweaks 等）及依赖 InfLink 的 AMLL、类苹果歌词等 | 属于 DLL 级插件，需要单独的 native 插件加载器，短期不做 |
-| 设计如此 | `betterncm.app.exec` 被禁用 | 返回 rejected Promise | 18 个插件调用（含 `exec` 打开外部程序的场景） | 安全取舍，可按插件白名单放开 |
+| P2（已补齐） | `betterncm.app.exec` 被禁用 | 2027-01-01 实现：`/api/app/exec` 分离启动返回 PID | HideLyric、LogCleaner、InfLink、taskbar_lyrics_extension 等 | 原生侧 CreateProcess，`CREATE_NO_WINDOW`，受 API key 保护 |
 
 ## CEF 91 语法 / 样式限制
 
