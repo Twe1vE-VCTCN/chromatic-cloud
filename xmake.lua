@@ -1,9 +1,9 @@
-set_project("chromatic")
+set_project("ChromaticCloud")
 set_policy("compatibility.version", "3.0")
 
 -- Project-local package repo: carries the reflect-cpp v0.27.1 MSVC 14.52 patch
 -- so CI (which starts from a clean xmake-repo) builds the same way as local.
-add_repositories("chromatic deps/xmake-repo")
+add_repositories("ChromaticCloud deps/xmake-repo")
 
 set_languages("c++23")
 set_warnings("all")
@@ -34,7 +34,7 @@ add_requireconfs("**.async_simple", {
 add_requires("blook", "breeze-js", "reflect-cpp", "cpptrace v0.8.3", "gtest")
 set_runtimes("MT")
 
-target("chromatic_ipc")
+target("ChromaticCloudIPC")
     set_kind("static")
     add_defines("NOMINMAX")
     add_packages("yalantinglibs", "reflect-cpp", {
@@ -45,19 +45,19 @@ target("chromatic_ipc")
     add_includedirs("ipc", {public = true})
     set_encodings("utf-8")
 
-target("chromatic")
+target("ChromaticCloud")
     set_kind("shared")
     add_defines("NOMINMAX")
     add_packages("blook", "breeze-js", "reflect-cpp", "yalantinglibs", "cpptrace")
     add_syslinks("oleacc", "ole32", "oleaut32", "uuid", "comctl32", "comdlg32", "gdi32", "user32", "shell32", "kernel32", "advapi32", "psapi", "ws2_32")
     add_files("src/**/*.cc", "src/*.cc")
     remove_files("src/ipc.cc")
-    add_deps("chromatic_ipc")
+    add_deps("ChromaticCloudIPC")
     set_encodings("utf-8")
 
-target("chromatic_ipc_test")
+target("ChromaticCloudIPCTest")
     set_kind("binary")
-    add_deps("chromatic_ipc")
+    add_deps("ChromaticCloudIPC")
     add_packages("gtest", "yalantinglibs")
     add_files("test/ipc_test.cc")
     add_includedirs("src")

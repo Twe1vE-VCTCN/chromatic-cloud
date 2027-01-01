@@ -1,8 +1,8 @@
 # Chromatic Cloud Design System
 
 Desktop design tokens for the two surfaces this project owns: the **Win32 launcher**
-(`launcher/chromatic_gui.c`, GDI) and the **in-client plugin panel**
-(`dist/chromatic-cloud/plugins/cc-core`, HTML/CSS inside NetEase Cloud Music's CEF view).
+(`launcher/ChromaticCloud.c`, GDI) and the **in-client plugin panel**
+(`dist/ChromaticCloud/plugins/cc-core`, HTML/CSS inside NetEase Cloud Music's CEF view).
 
 The palette is taken from the project logo (`assets/icon.png`): an iridescent glass cloud on
 white. The logo's five pastel hues become the only colours in the product; everything else is

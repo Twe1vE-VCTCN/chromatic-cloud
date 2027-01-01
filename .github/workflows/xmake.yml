@@ -5,9 +5,9 @@ permissions:
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "chromatic" ]
+    branches: [ "main" ]
   pull_request:
-    branches: [ "main", "chromatic" ]
+    branches: [ "main" ]
 
 jobs:
   build:
@@ -54,6 +54,6 @@ jobs:
       with:
         path: |
           ./build/windows/x64/
-          ./launcher/chromatic-launcher.exe
-          ./launcher/chromatic-loader.exe
+          ./launcher/Chromatic Cloud.exe
+          ./launcher/ChromaticCloudLoader.exe
         name: windows-build

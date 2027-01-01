@@ -4,7 +4,7 @@
 // resources into the NetEase Cloud Music main document.
 import { chrome, fs, infra } from "chromatic"
 
-const CHROMATIC_CLOUD_VERSION = "0.4.4"
+const CHROMATIC_CLOUD_VERSION = "0.5.0"
 const BETTERNCM_COMPAT_VERSION = "1.3.4"
 
 // Plugin market source list from BetterNCM 1.3.4 (commit e89db61, "换源").
@@ -46,7 +46,7 @@ const RUNTIME_BOOTSTRAP = String.raw`
   var apiBase = meta.apiBase || "";
   var apiKey = meta.apiKey || "";
   var bnmVersion = meta.bnmVersion || "1.3.4";
-  var ccVersion = meta.version || "0.4.4";
+  var ccVersion = meta.version || "0.5.0";
 
   // CEF 72 (Chromium 72) lacks these ES2022 helpers used by some plugins.
   if (typeof window.structuredClone !== "function") {

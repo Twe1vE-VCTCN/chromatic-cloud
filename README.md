@@ -19,35 +19,43 @@
 
 | 发行形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 安装版 | `ChromaticCloud-v0.4.4-Setup.exe` | 安装到当前用户目录（无需管理员权限），附带开始菜单/可选桌面快捷方式与卸载程序 |
-| 便携版 | `ChromaticCloud-v0.4.4-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\run.bat`（或直接双击 `chromatic-launcher.exe`）即可 |
+| 安装版 | `ChromaticCloud-v0.5.0-Setup.exe` | 安装到当前用户目录（无需管理员权限），自动创建桌面与开始菜单快捷方式（名称均为 `Chromatic Cloud`），双击即可使用，并附带卸载程序 |
+| 便携版 | `ChromaticCloud-v0.5.0-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\Chromatic Cloud.exe`（或 `run.bat`）即可，无需安装 |
 
 ### 网易云音乐专用包（开箱即用）
 
-目录：`dist/chromatic-cloud/`
+目录：`dist/ChromaticCloud/`
 
 | 文件 | 说明 |
 | --- | --- |
-| `run.bat` | **推荐**。一键启动：自动定位网易云音乐并后台注入，全程无需操作 |
+| `run.bat` | 等价于双击 `Chromatic Cloud.exe`：自动同步内置资源、静默定位网易云音乐并后台注入 |
 | `run-console.bat` | 控制台启动器，便于查看注入与脚本日志；目标路径在批处理内的 `--exe` 参数中指定 |
-| `chromatic.dll` | 注入内核（CEF 72 适配版） |
-| `chromatic-launcher.exe` | **一键启动器**（双击即用，自动定位路径后台注入；`--gui` 打开完整设置界面，`--help` 查看说明） |
-| `chromatic-loader.exe` | 控制台注入器，保留给需要精确控制的高级用户（`--exe` / `--attach` / `--dll` 等） |
-| `config.ini` | 目标路径与加载参数；`target=` 留空时一键模式自动探测（运行实例 → 注册表 → 常见路径），找不到会弹窗让你选一次并永久记住 |
+| `ChromaticCloud.dll` | 注入内核（CEF 72 适配版） |
+| `Chromatic Cloud.exe` | **绿色版主程序**（双击即用，不弹注入器窗口，静默扫描网易云音乐路径并后台注入；首次使用弹出一次「快速设置」；`--gui` 打开完整设置界面，`--firstrun` 重新触发首次设置，`--help` 查看说明） |
+| `ChromaticCloudLoader.exe` | 控制台注入器，保留给需要精确控制的高级用户（`--exe` / `--attach` / `--dll` 等） |
+| `config.ini` | 目标路径与加载参数；`target=` 留空时一键模式自动探测（运行实例 → 注册表 → 常见路径），找不到会弹窗让你选一次并永久记住；`first_run=1` 记录已完成首次设置 |
 | `symbols.json` | 预置符号缓存，保证首次运行即热启动 |
 | `scripts/00_plugin_host.js` | BetterNCM 兼容插件宿主（扫描插件并生成静态资源，主文档仅注入一个外部 loader 标签） |
 | `scripts/example.js` | 宿主脚本示例（默认注释禁用） |
 | `plugins/` | 内置插件（`cc-core`、`cc-skin`、`ui-cleaner`、`theme-tweak`），manifest 格式兼容 BetterNCM |
 | `packages/` | 放置 BetterNCM `.plugin` ZIP 包，启动时自动解压到 `plugins_runtime/` |
-| `compat-patches/` | 随包附带的 4 个网易云 3.1.46 兼容补丁 `.plugin` 与说明（`run.bat` / 安装程序会同步到数据目录） |
+| `compat-patches/` | 随包附带的 4 个网易云 3.1.46 兼容补丁 `.plugin` 与说明（`Chromatic Cloud.exe` 启动时与安装程序会同步到数据目录） |
 
 使用步骤：
 
-1. 双击 `run.bat`（或 `chromatic-launcher.exe`）即可：启动器自动定位网易云音乐（上次记住的路径 → 正在运行的实例 → 注册表 → 常见安装路径）并在后台注入，无窗口、无需任何操作；网易云音乐关闭后启动器自动退出。
-2. 只有在所有自动探测都失败时才会弹出提示框，选择一次 `cloudmusic.exe` 后永久记住，之后仍旧一键直达。
-3. 高级用法：`chromatic-launcher.exe --gui` 打开完整设置界面（手动选择目标、启动参数、附加进程）；同目录的 `chromatic-loader.exe` 控制台注入器支持 `--exe / --attach / --dll` 等参数。
-4. 注入成功的标志：网易云音乐左上角的原生 logo 被圆形 Chromatic Cloud 图标替换；点击该圆形图标可打开插件管理面板。一键模式的运行日志写在启动器目录的 `chromatic-launcher.log`。
-5. 每次启动时，批处理都会把包内的 `scripts\*.js`、`plugins\`、`packages\`、`compat-patches\` 与 `symbols.json` 同步到用户目录，因此只需修改包内对应目录即可生效。同步目标目录为：
+1. 双击 `Chromatic Cloud.exe`（或 `run.bat`、桌面/开始菜单的 `Chromatic Cloud` 快捷方式）：程序不弹出注入器窗口，在后台静默扫描网易云音乐路径（上次记住的路径 → 正在运行的实例 → 注册表 → 常见安装路径）并注入，网易云音乐关闭后启动器自动退出。
+2. **首次使用**会弹出一次「首次使用 · 快速设置」，以下 5 项默认全部勾选，点「确定」一次应用，点「跳过」不做任何系统改动；设置完成后写入 `config.ini` 的 `first_run=1`，之后不再询问（需要重开时运行 `Chromatic Cloud.exe --firstrun`）：
+   - 创建桌面快捷方式（`Chromatic Cloud`）
+   - 添加到开始菜单（`Chromatic Cloud`）
+   - 把网易云音乐快捷方式换成 Chromatic Cloud 图标并改由本程序启动（改写桌面上指向 `cloudmusic.exe` 的网易云快捷方式，使其指向 `Chromatic Cloud.exe`，图标随之替换；同时勾选第 5 项时直接删除这些旧快捷方式）
+   - 将 Chromatic Cloud 固定到任务栏（受 Windows 11 限制，见下方说明）
+   - 删除网易云音乐的桌面与开始菜单快捷方式（仅删除名为网易云音乐/NetEase Cloud Music 或指向 `cloudmusic.exe` 的快捷方式，不触碰 `Chromatic Cloud` 自身）
+3. 只有在所有自动探测都失败时才会弹出提示框，选择一次 `cloudmusic.exe` 后永久记住，之后仍旧一键直达。
+4. 高级用法：`Chromatic Cloud.exe --gui` 打开完整设置界面（手动选择目标、启动参数、附加进程）；同目录的 `ChromaticCloudLoader.exe` 控制台注入器支持 `--exe / --attach / --dll` 等参数。
+5. 注入成功的标志：网易云音乐左上角的原生 logo 被圆形 Chromatic Cloud 图标替换；点击该圆形图标可打开插件管理面板。一键模式的运行日志写在启动器目录的 `Chromatic Cloud.log`。
+6. 每次启动时，程序都会把包内的 `scripts\*.js`、`plugins\`、`packages\`、`compat-patches\` 与 `symbols.json` 增量同步到用户目录（大小与修改时间未变化则跳过），因此只需修改包内对应目录即可生效。同步目标目录为：
+
+> **关于固定到任务栏**：Windows 11（含 25H2/26H2）未公开允许普通程序自动固定任务栏的接口，系统会静默忽略脚本化的固定请求。首次设置勾选「固定到任务栏」时，程序会校验任务栏固定目录是否出现 `Chromatic Cloud`，失败时弹出提示并在日志中记录，此时请在开始菜单右键 `Chromatic Cloud` 选择「固定到任务栏」即可。
 
 ```text
 %USERPROFILE%\.chromatic\cloudmusic.exe\
@@ -75,7 +83,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 
 | 位置 | 做法 |
 | --- | --- |
-| 启动器（`launcher/chromatic_gui.c`） | Win32 GDI 自绘：近黑底、发丝线分组、唯一珍珠色主按钮、状态点（就绪 / 监视中 / 已停止）、Segoe UI Variable + Cascadia Mono；按钮与复选框全部 `BS_OWNERDRAW`，按 `GetDpiForWindow` 全量 DPI 缩放，深色标题栏，支持 Tab 键切换焦点 |
+| 启动器（`launcher/ChromaticCloud.c`） | Win32 GDI 自绘：近黑底、发丝线分组、唯一珍珠色主按钮、状态点（就绪 / 监视中 / 已停止）、Segoe UI Variable + Cascadia Mono；按钮与复选框全部 `BS_OWNERDRAW`，按 `GetDpiForWindow` 全量 DPI 缩放，深色标题栏，支持 Tab 键切换焦点 |
 | 插件管理面板（`cc-core`） | 默认 420 × 560 的圆角毛玻璃窗口式面板，可像 Windows 窗口一样拖动标题栏移动、拖动四边/四角自由拉伸尺寸（内容按容器宽度重新排版、字号不变，壁纸画廊自动增加列数）、双击标题栏或点最大化按钮铺满客户端、点尺寸读数恢复默认尺寸，位置与尺寸本地持久化；分段式标签、扁平行列表（每行一盏取自 logo 的状态灯，颜色按插件 slug 固定分配）、ghost / quiet / danger 三档按钮、自绘滑块与复选框、键盘焦点环 |
 | 插件设置界面（`cc-skin` / `theme-tweak` / `ui-cleaner`） | 复用 cc-core 的 `.cc-skin-*` 组件与同一套 token；`cc-skin` 按「背景 / Wallpaper Engine / 播放栏 / 侧栏与搜索框 / 歌词页」分组，`theme-tweak` 改为 6 个色板按钮 + 侧栏毛玻璃滑块 |
 
@@ -86,7 +94,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 参考 [BetterNCM v2 存档](https://github.com/std-microblock/chromatic/tree/v2) 与 [1.3.4 Release](https://github.com/std-microblock/chromatic/releases/tag/1.3.4)，本分支实现了 BetterNCM 风格的插件加载、生命周期与插件源列表：
 
 - **插件目录**（位于 `%USERPROFILE%\.chromatic\cloudmusic.exe\`）：
-  - `plugins\`：由 `run.bat` 从交付包同步的内置插件；
+  - `plugins\`：由启动器从交付包同步的内置插件；
   - `plugins_dev\`：开发用插件目录，不会被同步覆盖；
   - `packages\`：放入 BetterNCM `.plugin` ZIP 包，启动时通过 Windows 自带 `tar.exe` 解压到 `plugins_runtime\`（按文件大小 stamp 缓存，未变化不重复解压）；
   - `disabled.json`：JSON 字符串数组，列出要禁用的插件 `slug` 或 `name`。
@@ -123,7 +131,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 
 > 说明：插件 JS 运行在网易云音乐 CEF 页面上下文中，可使用标准 DOM API 与上述 `betterncm.fs` 桥，并已对 CEF 72 补齐 `structuredClone` / `Object.hasOwn` / `Array.prototype.at` 与 `onConfig` 的 `makeSelect` / `makeCheckbox` 等工具。原生窗口标题栏不属于网页 DOM，换肤只覆盖网页内容区；视频编码能否解码取决于客户端内置 CEF 编解码器，推荐 WebM (VP9)。
 >
-> 安全边界：本地 HTTP 桥仅监听 `127.0.0.1` 随机端口且 API 需随机 key，但 `betterncm` 遵循 BetterNCM 高权限模型（任意路径读写、`app.exec` 启动进程），页面内所有插件等同完全信任。请只安装来源可信的 `.plugin`；`app.exec` 调用会记录到 `chromatic.log` 便于追溯。
+> 安全边界：本地 HTTP 桥仅监听 `127.0.0.1` 随机端口且 API 需随机 key，但 `betterncm` 遵循 BetterNCM 高权限模型（任意路径读写、`app.exec` 启动进程），页面内所有插件等同完全信任。请只安装来源可信的 `.plugin`；`app.exec` 调用会记录到 `ChromaticCloud.log` 便于追溯。
 
 ### 从源码构建
 
@@ -133,10 +141,10 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 xmake config --toolchain=msvc --mode=releasedbg --yes
 xmake b
 launcher\build_loader.bat                 # vswhere 自动定位 MSVC/SDK，编译一键启动器与控制台注入器
-python scripts\package-release.py 0.4.4   # 生成 Portable.zip 与 Setup.exe（需 Inno Setup 6）
+python scripts\package-release.py 0.5.0   # 生成 Portable.zip 与 Setup.exe（需 Inno Setup 6）
 ```
 
-核心 DLL 位于 `build/windows/x64/releasedbg/chromatic.dll`；`scripts/rebuild.ps1` 可一键完成编译并同步二进制到 `dist/chromatic-cloud/`。GitHub Actions 中 `Build` 在推送 `main` 时验证编译，`Release` 在创建 Release（或手动 dispatch）时自动编译、打包并上传安装包。
+核心 DLL 位于 `build/windows/x64/releasedbg/ChromaticCloud.dll`；`scripts/rebuild.ps1` 可一键完成编译并同步二进制到 `dist/ChromaticCloud/`。GitHub Actions 中 `Build` 在推送 `main` 时验证编译，`Release` 在创建 Release（或手动 dispatch）时自动编译、打包并上传安装包。
 
 ## CEF 72 Hook 修复
 
@@ -149,13 +157,13 @@ python scripts\package-release.py 0.4.4   # 生成 Portable.zip 与 Setup.exe（
 
 1. **本地符号缓存直读**：新增 `read_local_symbol()`，直接读取 `%USERPROFILE%\.chromatic\cloudmusic.exe\symbols.json`，以 `.text` 段 CRC32 校验，绕开 IPC 往返；无缓存时扫描完立即落盘。
 2. **加速首次扫描**：`fast_find_xref` 先用 16 位 `48 8d` / `4c 8d` 候选过滤再做完整 displacement 比对，扫描耗时 648 ms → 246 ms。
-3. **交付包预置 `symbols.json`**：`{"HTMLParser__AppendBytes":[79268080,-481785943]}`，并由 `run.bat` / `run-console.bat` 自动同步。**第一次运行就是热启动**，hook 在 `Installation completed` 后约 100 ms 内命中。
+3. **交付包预置 `symbols.json`**：`{"HTMLParser__AppendBytes":[79268080,-481785943]}`，并由启动器自动同步。**第一次运行就是热启动**，hook 在 `Installation completed` 后约 100 ms 内命中。
 
 效果验证：HTML 由 12271 字节改写为 12807 字节，`Processed 1 manipulators` 正常触发，左上角圆形图标可见。当网易云音乐升级导致 `libcef.dll` 的 `.text` CRC32 变化时，缓存会自动失效并重新计算偏移。
 
 ## 实测效果
 
-`dist/chromatic-cloud/` 实跑日志显示：`Injected 6 plugins (8 assets) via HTTP loader` 在 hook 安装完成后触发，`Processed 1 manipulators` 正常执行，静态请求全部命中 `__cc_loader.js`、`__cc_host.json`、`__cc_runtime.js` 与 8 个插件资源；界面中圆形 Chromatic Cloud 图标（使用 `plugins/cc-core/logo.png` 云朵 logo，按 `.cmd-icon-logo` 的 28×28 原生 logo 位置对齐并隐藏原 logo，点击可打开插件管理面板）、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。`cc-skin` 下 `#page_pc_main_tab` 为 `blur(32px) saturate(1.8)` 的浅色磨砂底（`navAlpha` 默认 0.42），顶部搜索框、后退与听歌识曲按钮同配方一致；侧栏图标计算样式 `backdrop-filter: none`，无嵌套模糊白方块。页面内 `betterncm.fs` 的 `exists`、`mount_file`、`read_dir` 与 `/api/app/datapath` 均返回 200；`cc-skin` 图片背景 `<img data-cc-skin-media>` 解码显示（`naturalWidth=1280`），WebM 视频背景 `<video>` `readyState=4`、`videoWidth=640`、静音循环播放且 Range 请求返回 206；播放栏 `footer.Container_col456s` 计算样式为 `backdrop-filter: blur(32px) saturate(1.8)`、细边框与内高光、圆角 14px 悬浮玻璃条（高对比纹理壁纸下截图确认磨砂通透、按钮完整）；播放详情页（歌词页）`#VINYL_COVER_ELEMENT_ID` 由专辑主色渐变改为 `blur(20px) saturate(1.6)` 半透明暗角遮罩、`.page-footer` 同为 `blur(32px)` 亚克力条，实测黑胶/歌词页背景完整显示壁纸且歌词清晰可读。
+`dist/ChromaticCloud/` 实跑日志显示：`Injected 6 plugins (8 assets) via HTTP loader` 在 hook 安装完成后触发，`Processed 1 manipulators` 正常执行，静态请求全部命中 `__cc_loader.js`、`__cc_host.json`、`__cc_runtime.js` 与 8 个插件资源；界面中圆形 Chromatic Cloud 图标（使用 `plugins/cc-core/logo.png` 云朵 logo，按 `.cmd-icon-logo` 的 28×28 原生 logo 位置对齐并隐藏原 logo，点击可打开插件管理面板）、插件管理面板、设置弹层与 `.plugin` 包加载均已验证可用。`cc-skin` 下 `#page_pc_main_tab` 为 `blur(32px) saturate(1.8)` 的浅色磨砂底（`navAlpha` 默认 0.42），顶部搜索框、后退与听歌识曲按钮同配方一致；侧栏图标计算样式 `backdrop-filter: none`，无嵌套模糊白方块。页面内 `betterncm.fs` 的 `exists`、`mount_file`、`read_dir` 与 `/api/app/datapath` 均返回 200；`cc-skin` 图片背景 `<img data-cc-skin-media>` 解码显示（`naturalWidth=1280`），WebM 视频背景 `<video>` `readyState=4`、`videoWidth=640`、静音循环播放且 Range 请求返回 206；播放栏 `footer.Container_col456s` 计算样式为 `backdrop-filter: blur(32px) saturate(1.8)`、细边框与内高光、圆角 14px 悬浮玻璃条（高对比纹理壁纸下截图确认磨砂通透、按钮完整）；播放详情页（歌词页）`#VINYL_COVER_ELEMENT_ID` 由专辑主色渐变改为 `blur(20px) saturate(1.6)` 半透明暗角遮罩、`.page-footer` 同为 `blur(32px)` 亚克力条，实测黑胶/歌词页背景完整显示壁纸且歌词清晰可读。
 
 界面重做后的实拍验证：启动器窗口（150% DPI）截图确认近黑底、发丝线分组、珍珠主按钮、状态点与等宽日志字体均按 `DESIGN.md` 渲染，无白底控件与文字重叠；客户端内面板计算样式为 `rgba(8, 10, 13, 0.92)` + `backdrop-filter: blur(24px) saturate(1.4)`、圆角 18px、6 个插件行、按钮圆角 10px，行首状态灯按 slug 分配（如 `cc-core` 为丁香 `rgb(195, 184, 240)`），截图目视确认头部、分段标签、扁平行、页脚层次清晰。
 

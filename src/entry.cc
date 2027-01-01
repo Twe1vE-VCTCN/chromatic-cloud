@@ -26,7 +26,7 @@ int main() {
   easylog::add_appender(
       [](std::string_view msg) { OutputDebugStringA(msg.data()); });
 
-  auto log_path = config::data_directory() / "chromatic.log";
+  auto log_path = config::data_directory() / "ChromaticCloud.log";
   easylog::add_appender([log_path](std::string_view msg) {
     static std::mutex mtx;
     std::lock_guard<std::mutex> lock(mtx);

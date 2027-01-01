@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "dist" / "chromatic-cloud"
+SRC = ROOT / "dist" / "ChromaticCloud"
 OUT = ROOT / "build" / "release"
 STAGE_ROOT = OUT / "stage"
 PORTABLE_DIR_NAME = "Chromatic Cloud"
@@ -20,7 +20,7 @@ PORTABLE_CONFIG = """\
 # 全部失败时弹窗让你选择 cloudmusic.exe，选择后保存到这里并永久记住。
 target=
 args=
-dll=chromatic.dll
+dll=ChromaticCloud.dll
 watch_children=1
 poll_ms=15
 """
@@ -83,7 +83,7 @@ def sync_version(version: str, staged: Path) -> None:
         )
         if count:
             host.write_text(text, encoding="utf-8", newline="\n")
-    iss = ROOT / "installer" / "chromatic-cloud.iss"
+    iss = ROOT / "installer" / "ChromaticCloud.iss"
     if iss.is_file():
         raw = iss.read_bytes()
         has_bom = raw.startswith(b"\xef\xbb\xbf")
@@ -112,7 +112,7 @@ def build_portable_zip(version: str, staged: Path) -> Path:
 
 
 def build_installer(version: str, iscc: Path) -> Path:
-    script = ROOT / "installer" / "chromatic-cloud.iss"
+    script = ROOT / "installer" / "ChromaticCloud.iss"
     # Inno needs UTF-8 BOM for non-ASCII strings in the script
     raw = script.read_bytes()
     if not raw.startswith(b"\xef\xbb\xbf"):

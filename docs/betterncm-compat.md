@@ -1,6 +1,6 @@
 # BetterNCM 插件兼容性评估
 
-> 数据来源：BetterNCM 官方源列表中的 `Enlysure` 源（`https://ncm.enlysure.com/plugins.json`，99 个插件，截至 2026-12-31），其中 88 个 `.plugin` 成功下载并逐个解析（11 个因网络中断未下载，见文末）。评估基于 Chromatic Cloud 0.3.0 的插件宿主（`dist/chromatic-cloud/scripts/00_plugin_host.js` 中的 `RUNTIME_BOOTSTRAP`）。
+> 数据来源：BetterNCM 官方源列表中的 `Enlysure` 源（`https://ncm.enlysure.com/plugins.json`，99 个插件，截至 2026-12-31），其中 88 个 `.plugin` 成功下载并逐个解析（11 个因网络中断未下载，见文末）。评估基于 Chromatic Cloud 0.3.0 的插件宿主（`dist/ChromaticCloud/scripts/00_plugin_host.js` 中的 `RUNTIME_BOOTSTRAP`）。
 >
 > **全量实机测试结果见 [`plugin-test-report.md`](plugin-test-report.md)**（2027-01-01，88 个 `.plugin` 分批实机加载并经三轮宿主补齐与兼容补丁处置，最终 **70 通过、8 部分可用、2 失败、1 致命崩溃、2 纯原生不支持**）。本文档保留首轮静态分析与缺口分级；下文表格中标注的「失败」为当时评估快照，不代表最终状态。
 
@@ -143,7 +143,7 @@
 
 ## 运行时补齐（2027-01-01）
 
-在 `dist/chromatic-cloud/scripts/00_plugin_host.js` 的 `RUNTIME_BOOTSTRAP` / 资源包装器中补齐了下表中的 P0、P1 与两项 P2，并由 `cc-core` 的插件设置页配合支持 `onConfig(tools)`：
+在 `dist/ChromaticCloud/scripts/00_plugin_host.js` 的 `RUNTIME_BOOTSTRAP` / 资源包装器中补齐了下表中的 P0、P1 与两项 P2，并由 `cc-core` 的插件设置页配合支持 `onConfig(tools)`：
 
 | 项目 | 实现 |
 | --- | --- |

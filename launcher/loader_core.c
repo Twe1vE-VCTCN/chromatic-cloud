@@ -199,7 +199,7 @@ BOOL loader_inject_dll(DWORD pid, const wchar_t *dll_path, BOOL suspend_first) {
 
     BOOL wow64 = FALSE;
     if (IsWow64Process(h, &wow64) && wow64) {
-        loader_log(LOG_ERR, "进程 %lu 是 32 位程序，无法注入 64 位 chromatic.dll", pid);
+        loader_log(LOG_ERR, "进程 %lu 是 32 位程序，无法注入 64 位 ChromaticCloud.dll", pid);
         goto cleanup;
     }
 

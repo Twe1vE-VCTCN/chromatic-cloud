@@ -1,15 +1,15 @@
 ﻿; Chromatic Cloud installer (Inno Setup 6)
-; Build: ISCC.exe /DMyAppVersion=0.4.4 installer\chromatic-cloud.iss
-; Or run: python scripts\package-release.py 0.4.4
+; Build: ISCC.exe /DMyAppVersion=0.5.0 installer\ChromaticCloud.iss
+; Or run: python scripts\package-release.py 0.5.0
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.4.4"
+  #define MyAppVersion "0.5.0"
 #endif
 
 #define MyAppName "Chromatic Cloud"
 #define MyAppPublisher "Chromatic Cloud"
 #define MyAppURL "https://github.com/Twe1vE-VCTCN/chromatic-cloud"
-#define MyAppExeName "chromatic-launcher.exe"
+#define MyAppExeName "Chromatic Cloud.exe"
 
 [Setup]
 AppId={{7B2D8E4E-3D1C-4E1A-9D2F-6A1B5C8E9F01}
@@ -44,18 +44,18 @@ RestartApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "..\dist\chromatic-cloud\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "config.ini"
-Source: "..\dist\chromatic-cloud\compat-patches\*"; DestDir: "{userappdata}\..\..\.chromatic\cloudmusic.exe\compat-patches"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\ChromaticCloud\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "config.ini"
+Source: "..\dist\ChromaticCloud\compat-patches\*"; DestDir: "{userappdata}\..\..\.chromatic\cloudmusic.exe\compat-patches"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\DESIGN.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{userprograms}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
@@ -63,6 +63,8 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}
 
 [UninstallDelete]
 Type: files; Name: "{app}\config.ini"
+Type: files; Name: "{autodesktop}\Chromatic Cloud.lnk"
+Type: files; Name: "{userprograms}\Chromatic Cloud.lnk"
 
 [Code]
 function CleanPath(v: string): string;
@@ -217,7 +219,7 @@ begin
     Lines[2] := '';
     Lines[3] := 'target=' + Target;
     Lines[4] := 'args=';
-    Lines[5] := 'dll=chromatic.dll';
+    Lines[5] := 'dll=ChromaticCloud.dll';
     Lines[6] := 'watch_children=1';
     Lines[7] := 'poll_ms=15';
     SaveStringsToUTF8File(ExpandConstant('{app}\config.ini'), Lines, False);

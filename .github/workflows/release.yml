@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to package (e.g. 0.4.4); empty uses installer/chromatic-cloud.iss'
+        description: 'Version to package (e.g. 0.4.4); empty uses installer/ChromaticCloud.iss'
         required: false
         type: string
 
@@ -29,7 +29,7 @@ jobs:
             if ($env:GITHUB_EVENT_NAME -eq 'release') {
               $ver = $env:GITHUB_REF_NAME -replace '^v', ''
             } else {
-              $ver = (Select-String -Path installer/chromatic-cloud.iss -Pattern '#define MyAppVersion "([^"]+)"').Matches[0].Groups[1].Value
+              $ver = (Select-String -Path installer/ChromaticCloud.iss -Pattern '#define MyAppVersion "([^"]+)"').Matches[0].Groups[1].Value
             }
           }
           if (-not $ver) { throw 'Unable to resolve release version' }
@@ -64,9 +64,9 @@ jobs:
       - name: Stage binaries
         shell: pwsh
         run: |
-          Copy-Item build\windows\x64\releasedbg\chromatic.dll dist\chromatic-cloud\ -Force
-          Copy-Item launcher\chromatic-launcher.exe dist\chromatic-cloud\ -Force
-          Copy-Item launcher\chromatic-loader.exe dist\chromatic-cloud\ -Force
+          Copy-Item build\windows\x64\releasedbg\ChromaticCloud.dll dist\ChromaticCloud\ -Force
+          Copy-Item launcher\Chromatic Cloud.exe dist\ChromaticCloud\ -Force
+          Copy-Item launcher\ChromaticCloudLoader.exe dist\ChromaticCloud\ -Force
 
       - name: Ensure Inno Setup 6
         shell: pwsh
@@ -100,7 +100,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4.6.0
         with:
-          name: chromatic-cloud-${{ env.VERSION }}
+          name: ChromaticCloud-${{ env.VERSION }}
           path: |
             build/release/ChromaticCloud-v${{ env.VERSION }}-Portable.zip
             build/release/ChromaticCloud-v${{ env.VERSION }}-Setup.exe

@@ -50,13 +50,13 @@ set "PATH=!MSVC!\bin\Hostx64\x64;!SDKROOT!\bin\!SDKVER!\x64;!PATH!"
 echo [build_loader] MSVC: !MSVC!
 echo [build_loader] SDK:  !SDKVER!
 echo === Building console launcher ===
-cl /nologo /utf-8 /O2 /MT /W3 chromatic_loader.c loader_core.c /link /SUBSYSTEM:CONSOLE /OUT:chromatic-loader.exe
+cl /nologo /utf-8 /O2 /MT /W3 ChromaticCloudLoader.c loader_core.c /link /SUBSYSTEM:CONSOLE /OUT:ChromaticCloudLoader.exe
 if errorlevel 1 goto fail
 
 echo === Building GUI launcher ===
 rc /nologo /fo icon.res icon.rc
 if errorlevel 1 goto fail
-cl /nologo /utf-8 /O2 /MT /W3 chromatic_gui.c loader_core.c icon.res /link /SUBSYSTEM:WINDOWS /OUT:chromatic-launcher.exe
+cl /nologo /utf-8 /O2 /MT /W3 ChromaticCloud.c loader_core.c icon.res /link /SUBSYSTEM:WINDOWS /OUT:"Chromatic Cloud.exe"
 if errorlevel 1 goto fail
 
 echo ALL_BUILD_OK

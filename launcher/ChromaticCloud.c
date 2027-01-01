@@ -1,5 +1,5 @@
 /*
- * chromatic_gui.c - Chromatic Cloud 启动器（Win32 自绘界面）
+ * ChromaticCloud.c - Chromatic Cloud 启动器（Win32 自绘界面）
  *
  * 视觉规则见仓库根目录 DESIGN.md：近黑底、细线分组、唯一珍珠色主按钮，
  * 颜色只表示状态（就绪 / 监视中 / 已停止）与日志级别。
@@ -9,6 +9,8 @@
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <objbase.h>
 #include <uxtheme.h>
 #include <process.h>
 #include <locale.h>
@@ -23,6 +25,7 @@
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "advapi32.lib")
 
@@ -38,8 +41,22 @@ typedef struct {
     DWORD attach_pid; /* 0 = 启动模式 */
 } LaunchConfig;
 
+/* 首次使用引导的五项可选设置 */
+typedef struct {
+    BOOL desktop;        /* 创建桌面快捷方式 */
+    BOOL start_menu;     /* 添加到开始菜单 */
+    BOOL netease_icon;   /* 把网易云音乐快捷方式换成 Chromatic Cloud 图标并改由本程序启动 */
+    BOOL taskbar;        /* 固定到任务栏 */
+    BOOL remove_netease; /* 删除网易云音乐的桌面与开始菜单快捷方式 */
+} FirstRunChoice;
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 static void start_worker(LaunchConfig *cfg);
+static void sync_bundled_data(void);
+static BOOL prompt_first_run(FirstRunChoice *choice);
+static BOOL apply_first_run_choice(const FirstRunChoice *c);
+static BOOL launcher_ini_get(const char *key, char *out, size_t cch);
+static void launcher_ini_set(const char *key, const char *val);
 
 #define ID_EDIT_TARGET   101
 #define ID_BTN_BROWSE_T  102
@@ -183,7 +200,7 @@ static void wide_to_utf8_buf(const wchar_t *src, char *dst, size_t cb) {
 static void silent_file_log(const wchar_t *line) {
     wchar_t path[MAX_PATH];
     loader_get_exe_dir(path, MAX_PATH);
-    wcscat_s(path, MAX_PATH, L"\\chromatic-launcher.log");
+    wcscat_s(path, MAX_PATH, L"\\Chromatic Cloud.log");
     /* 超过 2MB 就重开，避免无限增长 */
     WIN32_FILE_ATTRIBUTE_DATA fa;
     if (GetFileAttributesExW(path, GetFileExInfoStandard, &fa) &&
@@ -342,13 +359,14 @@ static void save_config(void) {
     if (!fp) return;
     fprintf(fp,
         "# Chromatic Cloud 启动器配置（UTF-8，由图形界面自动保存）\n"
-        "# 修改后可直接运行 run.bat，或双击 chromatic-launcher.exe\n\n"
+        "# 修改后可直接运行 run.bat，或双击 Chromatic Cloud.exe\n\n"
         "target=%s\n"
         "args=%s\n"
         "dll=%s\n"
         "watch_children=%d\n"
-        "poll_ms=%s\n",
-        t, a, d[0] ? d : "chromatic.dll",
+        "poll_ms=%s\n"
+        "first_run=1\n",
+        t, a, d[0] ? d : "ChromaticCloud.dll",
         g_watch ? 1 : 0,
         p[0] ? p : "15");
     fclose(fp);
@@ -570,7 +588,7 @@ static BOOL prompt_for_target(HWND owner, wchar_t *out, DWORD cch) {
             wcsncpy_s(out, cch, p, _TRUNCATE);
             ok = TRUE;
         } else {
-            MessageBoxW(owner, L"该程序是 32 位，无法注入 64 位 chromatic.dll。",
+            MessageBoxW(owner, L"该程序是 32 位，无法注入 64 位 ChromaticCloud.dll。",
                         L"位数不匹配", MB_OK | MB_ICONERROR);
         }
     }
@@ -586,12 +604,13 @@ static BOOL prompt_for_target(HWND owner, wchar_t *out, DWORD cch) {
         if (fp) {
             fprintf(fp,
                 "# Chromatic Cloud 启动器配置（UTF-8，由一键模式自动保存）\n"
-                "# 双击 chromatic-launcher.exe 即自动定位并注入；--gui 打开完整界面\n\n"
+                "# 双击 Chromatic Cloud.exe 即自动定位并注入；--gui 打开完整界面\n\n"
                 "target=%s\n"
                 "args=\n"
-                "dll=chromatic.dll\n"
+                "dll=ChromaticCloud.dll\n"
                 "watch_children=1\n"
-                "poll_ms=15\n",
+                "poll_ms=15\n"
+                "first_run=1\n",
                 t);
             fclose(fp);
         }
@@ -608,6 +627,32 @@ static int one_click_run(HINSTANCE hInst, int nCmdShow) {
         loader_log(LOG_WARN, "Chromatic Cloud 启动器已在运行，本次直接退出。");
         return 0;
     }
+    g_silent = TRUE; /* 后台模式：日志写文件，不弹任何注入器窗口 */
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+
+    /* 绿色版双击即用：先把包内脚本/插件增量同步到用户数据目录 */
+    sync_bundled_data();
+
+    /* 首次使用：询问是否创建快捷方式、替换网易云音乐图标、固定任务栏等（只问一次） */
+    {
+        char fr[16] = "0";
+        BOOL asked = launcher_ini_get("first_run", fr, sizeof(fr));
+        if (!asked || atoi(fr) == 0) {
+            FirstRunChoice choice;
+            if (prompt_first_run(&choice)) {
+                BOOL pin_ok = apply_first_run_choice(&choice);
+                if (!pin_ok && choice.taskbar) {
+                    MessageBoxW(NULL,
+                                L"Windows 11 不允许程序自动固定到任务栏。\n\n"
+                                L"请打开开始菜单，找到 Chromatic Cloud，右键选择「固定到任务栏」。\n"
+                                L"其余设置已全部完成。",
+                                L"Chromatic Cloud", MB_OK | MB_ICONINFORMATION);
+                }
+            }
+            launcher_ini_set("first_run", "1");
+        }
+    }
+
     wchar_t target[4096] = L"";
     DWORD running_pid = 0;
     if (!auto_detect_target(target, 4096, &running_pid) &&
@@ -626,7 +671,6 @@ static int one_click_run(HINSTANCE hInst, int nCmdShow) {
     wc.hbrBackground = g_brushGround;
     wc.lpszClassName = L"ChromaticLauncherSilent";
     if (!RegisterClassW(&wc)) return 1;
-    g_silent = TRUE; /* WM_CREATE 同步发生，先置位让启动日志走文件 */
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Chromatic Cloud",
                                 WS_OVERLAPPEDWINDOW, 0, 0, 400, 300,
                                 NULL, NULL, hInst, NULL);
@@ -636,11 +680,11 @@ static int one_click_run(HINSTANCE hInst, int nCmdShow) {
     LaunchConfig *cfg = (LaunchConfig *)calloc(1, sizeof(LaunchConfig));
     if (!cfg) return 1;
     wcsncpy_s(cfg->target, 4096, target, _TRUNCATE);
-    /* dll 取 exe 目录下的 chromatic.dll */
+    /* dll 取 exe 目录下的 ChromaticCloud.dll */
     {
         wchar_t exe_dir[MAX_PATH];
         loader_get_exe_dir(exe_dir, MAX_PATH);
-        swprintf(cfg->dll, 4096, L"%s\\chromatic.dll", exe_dir);
+        swprintf(cfg->dll, 4096, L"%s\\ChromaticCloud.dll", exe_dir);
     }
     cfg->watch = 1;
     cfg->poll_ms = 15;
@@ -662,7 +706,7 @@ static unsigned __stdcall worker_thread(void *param) {
     LaunchConfig *cfg = (LaunchConfig *)param;
     wchar_t exe_dir[MAX_PATH];
     loader_get_exe_dir(exe_dir, MAX_PATH);
-    wchar_t *dll_path = _wcsdup(cfg->dll[0] ? cfg->dll : L"chromatic.dll");
+    wchar_t *dll_path = _wcsdup(cfg->dll[0] ? cfg->dll : L"ChromaticCloud.dll");
     if (dll_path && dll_path[1] != L':' && dll_path[0] != L'\\') {
         wchar_t full[MAX_PATH];
         swprintf(full, MAX_PATH, L"%s\\%s", exe_dir, dll_path);
@@ -670,7 +714,7 @@ static unsigned __stdcall worker_thread(void *param) {
         dll_path = _wcsdup(full);
     }
     if (!dll_path || !loader_file_exists(dll_path)) {
-        loader_log(LOG_ERR, "找不到注入模块 chromatic.dll，请确认它与启动器在同一目录");
+        loader_log(LOG_ERR, "找不到注入模块 ChromaticCloud.dll，请确认它与启动器在同一目录");
         free(dll_path);
         free(cfg);
         PostMessageW(g_hwnd, WM_APP_STATE, 0, 0);
@@ -771,7 +815,7 @@ static unsigned __stdcall worker_thread(void *param) {
                     }
                 }
             } else if (!ok) {
-                loader_log(LOG_ERR, "首次注入失败；如为安全软件拦截，请在火绒/Defender 中放行启动器与 chromatic.dll");
+                loader_log(LOG_ERR, "首次注入失败；如为安全软件拦截，请在火绒/Defender 中放行启动器与 ChromaticCloud.dll");
             }
         } else {
             loader_log(LOG_ERR, "启动目标失败（错误码 %lu）", GetLastError());
@@ -960,10 +1004,10 @@ static void paint_frame(HDC hdc) {
               f, g_fontMeta, COL_INK_3, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 }
 
-static void paint_button(DRAWITEMSTRUCT *di, const Btn *b) {
+static void paint_button_on(DRAWITEMSTRUCT *di, const Btn *b, COLORREF under_col) {
     HDC hdc = di->hDC;
     RECT r = di->rcItem;
-    HBRUSH under = CreateSolidBrush(COL_SURFACE);
+    HBRUSH under = CreateSolidBrush(under_col);
     FillRect(hdc, &r, under);
     DeleteObject(under);
     BOOL dis = (di->itemState & ODS_DISABLED) != 0;
@@ -986,6 +1030,10 @@ static void paint_button(DRAWITEMSTRUCT *di, const Btn *b) {
     stroke_round(hdc, r, S(10), dis ? COL_HAIRLINE : (hot ? RGB(72, 78, 90) : COL_HAIRLINE_2), 1);
     draw_text(hdc, b->label, r, g_fontUI, dis ? COL_INK_3 : COL_INK,
               DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void paint_button(DRAWITEMSTRUCT *di, const Btn *b) {
+    paint_button_on(di, b, COL_SURFACE);
 }
 
 static void paint_checkbox(DRAWITEMSTRUCT *di) {
@@ -1128,6 +1176,727 @@ static void update_dpi(HWND hwnd) {
     g_scale = (float)dpi / 96.0f;
 }
 
+/* ---------- 配置文件小工具（保留注释，只增改指定键） ---------- */
+static void launcher_ini_path(wchar_t *path, size_t cch) {
+    loader_get_exe_dir(path, cch);
+    wcscat_s(path, cch, L"\\config.ini");
+}
+
+static BOOL launcher_ini_get(const char *key, char *out, size_t cch) {
+    wchar_t path[MAX_PATH];
+    launcher_ini_path(path, MAX_PATH);
+    FILE *fp = _wfopen(path, L"r");
+    if (!fp) return FALSE;
+    char line[8192];
+    BOOL found = FALSE;
+    while (fgets(line, sizeof(line), fp)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '#' || *p == ';' || *p == '[') continue;
+        char *eq = strchr(p, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char *val = eq + 1;
+        char *end = val + strlen(val);
+        while (end > val && (end[-1] == '\r' || end[-1] == '\n' || end[-1] == ' ' || end[-1] == '\t')) *--end = '\0';
+        if (strlen(val) >= 2 && val[0] == '"' && end[-1] == '"') { end[-1] = '\0'; val++; }
+        char kname[64];
+        strncpy_s(kname, sizeof(kname), p, _TRUNCATE);
+        char *ke = kname + strlen(kname);
+        while (ke > kname && (ke[-1] == ' ' || ke[-1] == '\t')) *--ke = '\0';
+        if (_stricmp(kname, key) == 0) {
+            if (out && cch) strncpy_s(out, cch, val, _TRUNCATE);
+            found = TRUE;
+            break;
+        }
+    }
+    fclose(fp);
+    return found;
+}
+
+static void launcher_ini_set(const char *key, const char *val) {
+    wchar_t path[MAX_PATH];
+    launcher_ini_path(path, MAX_PATH);
+    char *buf = NULL;
+    size_t len = 0;
+    FILE *fp = _wfopen(path, L"rb");
+    if (fp) {
+        fseek(fp, 0, SEEK_END);
+        long sz = ftell(fp);
+        fseek(fp, 0, SEEK_SET);
+        if (sz > 0 && sz < 256 * 1024) {
+            buf = (char *)malloc((size_t)sz + 1);
+            if (buf) {
+                len = fread(buf, 1, (size_t)sz, fp);
+                buf[len] = '\0';
+            }
+        }
+        fclose(fp);
+    }
+    FILE *out = _wfopen(path, L"wb");
+    if (!out) { free(buf); return; }
+    size_t klen = strlen(key);
+    if (buf) {
+        char *p = buf;
+        while (*p) {
+            char *nl = strchr(p, '\n');
+            size_t linelen = nl ? (size_t)(nl - p + 1) : strlen(p);
+            size_t i = 0;
+            while (i < linelen && (p[i] == ' ' || p[i] == '\t')) i++;
+            BOOL is_same = (linelen - i > klen + 1 && p[i + klen] == '=' &&
+                            _strnicmp(p + i, key, klen) == 0);
+            if (!is_same) fwrite(p, 1, linelen, out);
+            p += linelen;
+        }
+        if (len == 0 || buf[len - 1] != '\n') fputc('\n', out);
+        free(buf);
+    }
+    fprintf(out, "%s=%s\n", key, val ? val : "");
+    fclose(out);
+}
+
+/* ---------- 文件复制小工具（绿色版自带资源同步到数据目录） ---------- */
+static BOOL launcher_dir_exists(const wchar_t *p) {
+    DWORD a = GetFileAttributesW(p);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
+static void launcher_mkdirs(const wchar_t *path) {
+    wchar_t tmp[MAX_PATH];
+    wcsncpy_s(tmp, MAX_PATH, path, _TRUNCATE);
+    for (wchar_t *p = tmp; *p; p++) {
+        if (*p == L'\\') {
+            if (p == tmp + 2) continue; /* 保留 "C:\" */
+            *p = L'\0';
+            CreateDirectoryW(tmp, NULL);
+            *p = L'\\';
+        }
+    }
+    CreateDirectoryW(tmp, NULL);
+}
+
+static BOOL launcher_needs_copy(const wchar_t *src, const wchar_t *dst) {
+    WIN32_FILE_ATTRIBUTE_DATA fs, fd;
+    if (!GetFileAttributesExW(dst, GetFileExInfoStandard, &fd)) return TRUE;
+    if (!GetFileAttributesExW(src, GetFileExInfoStandard, &fs)) return FALSE;
+    if (fs.nFileSizeLow != fd.nFileSizeLow || fs.nFileSizeHigh != fd.nFileSizeHigh) return TRUE;
+    return CompareFileTime(&fs.ftLastWriteTime, &fd.ftLastWriteTime) > 0;
+}
+
+static int launcher_copy_file(const wchar_t *src, const wchar_t *dst) {
+    if (!loader_file_exists(src)) return 0;
+    if (!launcher_needs_copy(src, dst)) return 0;
+    return CopyFileW(src, dst, FALSE) ? 1 : 0;
+}
+
+static int launcher_copy_tree(const wchar_t *src_dir, const wchar_t *dst_dir, int depth) {
+    if (depth > 6) return 0;
+    int copied = 0;
+    wchar_t pat[MAX_PATH];
+    swprintf(pat, MAX_PATH, L"%s\\*", src_dir);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+        wchar_t s[MAX_PATH], d[MAX_PATH];
+        swprintf(s, MAX_PATH, L"%s\\%s", src_dir, fd.cFileName);
+        swprintf(d, MAX_PATH, L"%s\\%s", dst_dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            CreateDirectoryW(d, NULL);
+            copied += launcher_copy_tree(s, d, depth + 1);
+        } else {
+            copied += launcher_copy_file(s, d);
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return copied;
+}
+
+/* 绿色版双击即用：把 exe 同目录的 scripts / plugins / packages / compat-patches /
+   symbols.json 增量同步到 %USERPROFILE%\.chromatic\cloudmusic.exe（按大小与修改时间跳过未变文件）。 */
+static void sync_bundled_data(void) {
+    wchar_t exe_dir[MAX_PATH];
+    loader_get_exe_dir(exe_dir, MAX_PATH);
+    wchar_t host_js[MAX_PATH];
+    swprintf(host_js, MAX_PATH, L"%s\\scripts\\00_plugin_host.js", exe_dir);
+    if (!loader_file_exists(host_js)) return;
+
+    wchar_t profile[MAX_PATH];
+    if (!GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH)) return;
+    wchar_t data[MAX_PATH], dst[MAX_PATH];
+    swprintf(data, MAX_PATH, L"%s\\.chromatic\\cloudmusic.exe", profile);
+    launcher_mkdirs(data);
+
+    int copied = 0;
+    wchar_t scripts[MAX_PATH];
+    swprintf(scripts, MAX_PATH, L"%s\\scripts", data);
+    CreateDirectoryW(scripts, NULL);
+    swprintf(dst, MAX_PATH, L"%s\\scripts", data);
+    {
+        wchar_t pat[MAX_PATH];
+        swprintf(pat, MAX_PATH, L"%s\\scripts\\*.js", exe_dir);
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW(pat, &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                wchar_t s[MAX_PATH];
+                swprintf(s, MAX_PATH, L"%s\\scripts\\%s", exe_dir, fd.cFileName);
+                swprintf(dst, MAX_PATH, L"%s\\scripts\\%s", data, fd.cFileName);
+                copied += launcher_copy_file(s, dst);
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+    }
+    static const wchar_t *trees[] = { L"plugins", L"packages", L"compat-patches" };
+    for (int i = 0; i < 3; i++) {
+        wchar_t sd[MAX_PATH];
+        swprintf(sd, MAX_PATH, L"%s\\%s", exe_dir, trees[i]);
+        if (!launcher_dir_exists(sd)) continue;
+        swprintf(dst, MAX_PATH, L"%s\\%s", data, trees[i]);
+        CreateDirectoryW(dst, NULL);
+        copied += launcher_copy_tree(sd, dst, 0);
+    }
+    {
+        wchar_t s[MAX_PATH];
+        swprintf(s, MAX_PATH, L"%s\\symbols.json", exe_dir);
+        swprintf(dst, MAX_PATH, L"%s\\symbols.json", data);
+        copied += launcher_copy_file(s, dst);
+    }
+    if (copied > 0)
+        loader_log(LOG_INFO, "已同步内置脚本与插件资源（%d 个文件）", copied);
+}
+
+/* ---------- 快捷方式（IShellLinkW，纯 C 手写 vtable） ---------- */
+static const GUID k_CLSID_ShellLink = {
+    0x00021401, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+static const GUID k_IID_IShellLinkW = {
+    0x000214F9, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+static const GUID k_IID_IPersistFile = {
+    0x0000010b, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
+static void com_release(void *p) {
+    if (!p) return;
+    void **vt = *(void ***)p;
+    ((ULONG (STDMETHODCALLTYPE *)(void *))vt[2])(p);
+}
+
+static const wchar_t *launcher_base_name(const wchar_t *path) {
+    const wchar_t *s = wcsrchr(path, L'\\');
+    const wchar_t *f = wcsrchr(path, L'/');
+    if (f && (!s || f > s)) s = f;
+    return s ? s + 1 : path;
+}
+
+static BOOL path_ends_with_ci(const wchar_t *path, const wchar_t *suffix) {
+    size_t n = wcslen(path), m = wcslen(suffix);
+    return n >= m && _wcsicmp(path + n - m, suffix) == 0;
+}
+
+/* 创建快捷方式：目标 = 本程序，图标 = 本程序内嵌图标 */
+static BOOL create_shortcut(const wchar_t *lnk, const wchar_t *target,
+                            const wchar_t *workdir, const wchar_t *desc) {
+    void *psl = NULL;
+    if (FAILED(CoCreateInstance(&k_CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER,
+                                &k_IID_IShellLinkW, &psl)) || !psl)
+        return FALSE;
+    void **vt = *(void ***)psl;
+    ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *))vt[20])(psl, target);
+    if (workdir) ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *))vt[9])(psl, workdir);
+    if (desc) ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *))vt[7])(psl, desc);
+    ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *, int))vt[17])(psl, target, 0);
+    void *ppf = NULL;
+    HRESULT hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const GUID *, void **))vt[0])(
+        psl, &k_IID_IPersistFile, &ppf);
+    BOOL ok = FALSE;
+    if (SUCCEEDED(hr) && ppf) {
+        void **pvt = *(void ***)ppf;
+        hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *, BOOL))pvt[6])(ppf, lnk, TRUE);
+        ok = SUCCEEDED(hr);
+        com_release(ppf);
+    }
+    com_release(psl);
+    return ok;
+}
+
+/* 打开已存在的 .lnk 读取/改写 */
+static BOOL open_shortcut(const wchar_t *lnk, void **out_psl, void **out_ppf) {
+    void *psl = NULL;
+    if (FAILED(CoCreateInstance(&k_CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER,
+                                &k_IID_IShellLinkW, &psl)) || !psl)
+        return FALSE;
+    void **vt = *(void ***)psl;
+    void *ppf = NULL;
+    HRESULT hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const GUID *, void **))vt[0])(
+        psl, &k_IID_IPersistFile, &ppf);
+    if (FAILED(hr) || !ppf) { com_release(psl); return FALSE; }
+    void **pvt = *(void ***)ppf;
+    hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *, DWORD))pvt[5])(
+        ppf, lnk, STGM_READ);
+    if (FAILED(hr)) { com_release(ppf); com_release(psl); return FALSE; }
+    *out_psl = psl;
+    *out_ppf = ppf;
+    return TRUE;
+}
+
+static BOOL shortcut_get_target(void *psl, wchar_t *out, size_t cch) {
+    if (cch == 0) return FALSE;
+    out[0] = L'\0';
+    void **vt = *(void ***)psl;
+    WIN32_FIND_DATAW ffd;
+    HRESULT hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, wchar_t *, int, WIN32_FIND_DATAW *, DWORD))vt[3])(
+        psl, out, (int)cch, &ffd, 0x4 /* SLGP_RAWPATH */);
+    return SUCCEEDED(hr) && out[0];
+}
+
+static BOOL shortcut_rewrite_target(void *psl, void *ppf, const wchar_t *lnk,
+                                    const wchar_t *target, const wchar_t *workdir) {
+    void **vt = *(void ***)psl;
+    ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *))vt[20])(psl, target);
+    ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *))vt[9])(psl, workdir);
+    ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *, int))vt[17])(psl, target, 0);
+    void **pvt = *(void ***)ppf;
+    HRESULT hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, const wchar_t *, BOOL))pvt[6])(ppf, lnk, TRUE);
+    return SUCCEEDED(hr);
+}
+
+/* ---------- 网易云音乐快捷方式：改写或删除 ---------- */
+typedef struct {
+    BOOL convert;
+    BOOL remove;
+    const wchar_t *self_exe;
+    const wchar_t *self_dir;
+    int converted;
+    int removed;
+} LnkJob;
+
+static BOOL name_looks_netease(const wchar_t *name) {
+    if (wcsstr(name, L"网易云音乐") || wcsstr(name, L"网易云")) return TRUE;
+    if (_wcsnicmp(name, L"NetEase Cloud Music", 19) == 0) return TRUE;
+    if (_wcsicmp(name, L"CloudMusic") == 0) return TRUE;
+    return FALSE;
+}
+
+static void process_lnk(const wchar_t *lnk, LnkJob *job) {
+    wchar_t name[MAX_PATH];
+    wcsncpy_s(name, MAX_PATH, launcher_base_name(lnk), _TRUNCATE);
+    wchar_t *dot = wcsrchr(name, L'.');
+    if (dot) *dot = L'\0';
+    if (_wcsicmp(name, L"Chromatic Cloud") == 0) return; /* 自己的快捷方式不处理 */
+
+    void *psl = NULL, *ppf = NULL;
+    if (!open_shortcut(lnk, &psl, &ppf)) return;
+    wchar_t target[1024];
+    BOOL has_target = shortcut_get_target(psl, target, 1024);
+    if (has_target && _wcsicmp(launcher_base_name(target), launcher_base_name(job->self_exe)) == 0) {
+        com_release(ppf);
+        com_release(psl);
+        return;
+    }
+    BOOL match = FALSE;
+    if (has_target && path_ends_with_ci(target, L"\\cloudmusic.exe")) match = TRUE;
+    else if (!has_target && name_looks_netease(name)) match = TRUE;
+    else if (has_target && _wcsicmp(target, L"cloudmusic.exe") == 0) match = TRUE;
+    if (!match) {
+        com_release(ppf);
+        com_release(psl);
+        return;
+    }
+    if (job->remove) {
+        com_release(ppf);
+        com_release(psl);
+        if (DeleteFileW(lnk)) {
+            job->removed++;
+            loader_log(LOG_INFO, "已删除网易云音乐快捷方式：%ls", lnk);
+        }
+        return;
+    }
+    if (job->convert && shortcut_rewrite_target(psl, ppf, lnk, job->self_exe, job->self_dir)) {
+        job->converted++;
+        loader_log(LOG_INFO, "已把网易云音乐快捷方式改为 Chromatic Cloud 入口：%ls", lnk);
+    }
+    com_release(ppf);
+    com_release(psl);
+}
+
+static void enum_lnks(const wchar_t *dir, int depth, LnkJob *job) {
+    if (!dir || !dir[0] || depth > 3) return;
+    wchar_t pat[MAX_PATH];
+    swprintf(pat, MAX_PATH, L"%s\\*.lnk", dir);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            wchar_t lnk[MAX_PATH];
+            swprintf(lnk, MAX_PATH, L"%s\\%s", dir, fd.cFileName);
+            process_lnk(lnk, job);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    swprintf(pat, MAX_PATH, L"%s\\*", dir);
+    h = FindFirstFileW(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+            wchar_t sub[MAX_PATH];
+            swprintf(sub, MAX_PATH, L"%s\\%s", dir, fd.cFileName);
+            enum_lnks(sub, depth + 1, job);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+}
+
+/* 任务栏固定：Win10 RS5+ 的 IPinnedList3::Modify；Win11 会把非 explorer 调用静默忽略 */
+static BOOL pin_shortcut_to_taskbar(const wchar_t *lnk) {
+    static const GUID clsid_taskband_pin = {
+        0x90aa3a4e, 0x1cba, 0x4233, { 0xb8, 0xbb, 0x53, 0x57, 0x73, 0xd4, 0x84, 0x49 } };
+    static const GUID iid_pinned_list3 = {
+        0x0dd79ae2, 0xd156, 0x45d4, { 0x9e, 0xeb, 0x3b, 0x54, 0x97, 0x69, 0xe9, 0x40 } };
+    void *obj = NULL;
+    if (FAILED(CoCreateInstance(&clsid_taskband_pin, NULL, CLSCTX_INPROC_SERVER,
+                                &iid_pinned_list3, &obj)) || !obj)
+        return FALSE;
+    PIDLIST_ABSOLUTE pidl = NULL;
+    BOOL ok = FALSE;
+    if (SUCCEEDED(SHParseDisplayName(lnk, NULL, &pidl, 0, NULL)) && pidl) {
+        void **vt = *(void ***)obj;
+        HRESULT hr = ((HRESULT (STDMETHODCALLTYPE *)(void *, PIDLIST_ABSOLUTE, PIDLIST_ABSOLUTE, int))vt[16])(
+            obj, NULL, pidl, 4 /* PinnedListModifyCaller::kExplorer */);
+        ok = SUCCEEDED(hr);
+        CoTaskMemFree(pidl);
+    }
+    com_release(obj);
+    return ok;
+}
+
+/* Win11 上 IPinnedList3::Modify 会返回 S_OK 却被资源管理器忽略，需检查任务栏固定目录确认是否真的固定成功。 */
+static BOOL taskbar_pin_confirmed(const wchar_t *self_exe) {
+    wchar_t appdata[MAX_PATH];
+    if (!SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, 0, appdata) || !appdata[0]) return FALSE;
+    wchar_t dir[MAX_PATH];
+    swprintf(dir, MAX_PATH, L"%s\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar", appdata);
+    wchar_t pat[MAX_PATH];
+    swprintf(pat, MAX_PATH, L"%s\\*.lnk", dir);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return FALSE;
+    BOOL found = FALSE;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        wchar_t lnk[MAX_PATH];
+        swprintf(lnk, MAX_PATH, L"%s\\%s", dir, fd.cFileName);
+        void *psl = NULL, *ppf = NULL;
+        if (open_shortcut(lnk, &psl, &ppf)) {
+            wchar_t target[1024];
+            if (shortcut_get_target(psl, target, 1024) &&
+                _wcsicmp(target, self_exe) == 0)
+                found = TRUE;
+            com_release(ppf);
+            com_release(psl);
+        }
+        if (found) break;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return found;
+}
+
+/* 应用用户在首启引导里勾选的项目；返回 FALSE 表示勾了任务栏固定但系统未允许 */
+static BOOL apply_first_run_choice(const FirstRunChoice *c) {
+    wchar_t exe[MAX_PATH], dir[MAX_PATH];
+    if (!GetModuleFileNameW(NULL, exe, MAX_PATH)) return TRUE;
+    wcsncpy_s(dir, MAX_PATH, exe, _TRUNCATE);
+    {
+        wchar_t *s = wcsrchr(dir, L'\\');
+        if (s) *s = L'\0';
+    }
+    wchar_t desk[MAX_PATH] = L"", desks[MAX_PATH] = L"", prog[MAX_PATH] = L"", progs[MAX_PATH] = L"";
+    SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desk);
+    SHGetFolderPathW(NULL, CSIDL_COMMON_DESKTOPDIRECTORY, NULL, 0, desks);
+    SHGetFolderPathW(NULL, CSIDL_PROGRAMS, NULL, 0, prog);
+    SHGetFolderPathW(NULL, CSIDL_COMMON_PROGRAMS, NULL, 0, progs);
+
+    wchar_t desk_lnk[MAX_PATH] = L"", menu_lnk[MAX_PATH] = L"";
+    if (c->desktop && desk[0]) {
+        swprintf(desk_lnk, MAX_PATH, L"%s\\Chromatic Cloud.lnk", desk);
+        if (create_shortcut(desk_lnk, exe, dir, L"Chromatic Cloud"))
+            loader_log(LOG_OK, "已创建桌面快捷方式：%ls", desk_lnk);
+    }
+    if (c->start_menu && prog[0]) {
+        swprintf(menu_lnk, MAX_PATH, L"%s\\Chromatic Cloud.lnk", prog);
+        if (create_shortcut(menu_lnk, exe, dir, L"Chromatic Cloud"))
+            loader_log(LOG_OK, "已添加到开始菜单：%ls", menu_lnk);
+    }
+    if (c->netease_icon || c->remove_netease) {
+        LnkJob job;
+        memset(&job, 0, sizeof(job));
+        job.self_exe = exe;
+        job.self_dir = dir;
+        job.remove = c->remove_netease;
+        job.convert = c->netease_icon && !c->remove_netease;
+        enum_lnks(desk, 0, &job);
+        enum_lnks(desks, 0, &job);
+        enum_lnks(prog, 0, &job);
+        enum_lnks(progs, 0, &job);
+        if (c->remove_netease) {
+            static const wchar_t *names[] = { L"网易云音乐", L"NetEase Cloud Music" };
+            for (int i = 0; i < 2; i++) {
+                if (prog[0]) {
+                    wchar_t d[MAX_PATH];
+                    swprintf(d, MAX_PATH, L"%s\\%s", prog, names[i]);
+                    RemoveDirectoryW(d);
+                }
+                if (progs[0]) {
+                    wchar_t d[MAX_PATH];
+                    swprintf(d, MAX_PATH, L"%s\\%s", progs, names[i]);
+                    RemoveDirectoryW(d);
+                }
+            }
+            loader_log(LOG_INFO, "已删除 %d 个网易云音乐快捷方式", job.removed);
+        } else {
+            loader_log(LOG_INFO, "已改写 %d 个网易云音乐快捷方式", job.converted);
+        }
+    }
+    if (c->taskbar) {
+        /* 优先固定刚创建的开始菜单/桌面快捷方式，都没有时直接固定 exe 本身 */
+        const wchar_t *pin_src = menu_lnk[0] ? menu_lnk : (desk_lnk[0] ? desk_lnk : exe);
+        BOOL pinned = pin_shortcut_to_taskbar(pin_src);
+        if (pinned) {
+            /* 稍等片刻让资源管理器写入固定项，再核实是否真的生效 */
+            for (int i = 0; i < 4 && !taskbar_pin_confirmed(exe); i++) Sleep(150);
+            pinned = taskbar_pin_confirmed(exe);
+        }
+        if (pinned)
+            loader_log(LOG_OK, "已固定到任务栏");
+        else
+            loader_log(LOG_WARN, "系统未允许自动固定到任务栏（Windows 11 限制），可在开始菜单右键 Chromatic Cloud 选择「固定到任务栏」");
+        return pinned;
+    }
+    return TRUE;
+}
+
+/* ---------- 首次使用引导窗口 ---------- */
+#define ID_FR_CHK0 220
+#define ID_FR_OK   230
+#define ID_FR_SKIP 231
+
+typedef struct {
+    HWND hwnd;
+    HWND chk[5];
+    HWND ok;
+    HWND skip;
+    BOOL checked[5]; /* BS_OWNERDRAW 按钮不保存勾选状态，自己记 */
+    BOOL accepted;
+    FirstRunChoice *out;
+} FirstRunUi;
+
+static FirstRunUi g_fr;
+
+static const wchar_t *k_first_run_labels[5] = {
+    L"创建桌面快捷方式（Chromatic Cloud）",
+    L"添加到开始菜单（Chromatic Cloud）",
+    L"把网易云音乐快捷方式换成 Chromatic Cloud 图标并改由本程序启动",
+    L"将 Chromatic Cloud 固定到任务栏",
+    L"删除网易云音乐的桌面与开始菜单快捷方式"
+};
+
+static void paint_fr_checkbox(DRAWITEMSTRUCT *di) {
+    HDC hdc = di->hDC;
+    RECT r = di->rcItem;
+    HBRUSH under = CreateSolidBrush(COL_GROUND);
+    FillRect(hdc, &r, under);
+    DeleteObject(under);
+    BOOL hot = GetPropW(di->hwndItem, L"cchover") != NULL;
+    int idx = (int)di->CtlID - ID_FR_CHK0;
+    BOOL checked = (idx >= 0 && idx < 5) ? g_fr.checked[idx] : FALSE;
+    BOOL focus = (di->itemState & ODS_FOCUS) != 0;
+    int box = S(16);
+    RECT b;
+    b.left = r.left;
+    b.top = r.top + (r.bottom - r.top - box) / 2;
+    b.right = b.left + box;
+    b.bottom = b.top + box;
+    fill_round(hdc, b, S(4), COL_WELL);
+    stroke_round(hdc, b, S(4), (focus || checked) ? COL_SKY : COL_HAIRLINE_2, 1);
+    if (checked) {
+        HPEN pen = CreatePen(PS_SOLID, S(2), COL_SKY);
+        HPEN oldp = (HPEN)SelectObject(hdc, pen);
+        MoveToEx(hdc, b.left + S(4), b.top + S(8), NULL);
+        LineTo(hdc, b.left + S(7), b.top + S(11));
+        LineTo(hdc, b.left + S(12), b.top + S(5));
+        SelectObject(hdc, oldp);
+        DeleteObject(pen);
+    }
+    wchar_t label[512];
+    GetWindowTextW(di->hwndItem, label, 512);
+    RECT t = { b.right + S(12), r.top, r.right, r.bottom };
+    draw_text(hdc, label, t, g_fontUI, (hot || checked) ? COL_INK : COL_INK_2,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void fr_capture(FirstRunChoice *out) {
+    out->desktop = g_fr.checked[0];
+    out->start_menu = g_fr.checked[1];
+    out->netease_icon = g_fr.checked[2];
+    out->taskbar = g_fr.checked[3];
+    out->remove_netease = g_fr.checked[4];
+}
+
+static LRESULT CALLBACK FirstRunProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+    case WM_CREATE: {
+        g_fr.hwnd = hwnd;
+        update_dpi(hwnd);
+        build_fonts();
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        int top = S(104);
+        int rowH = S(36);
+        int left = S(28), right = S(28);
+        for (int i = 0; i < 5; i++) {
+            HWND h = CreateWindowExW(0, L"Button", k_first_run_labels[i],
+                BS_OWNERDRAW | WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                left, top + i * rowH, rc.right - left - right, rowH - S(2),
+                hwnd, (HMENU)(INT_PTR)(ID_FR_CHK0 + i),
+                (HINSTANCE)GetWindowLongPtrW(hwnd, GWLP_HINSTANCE), NULL);
+            if (h) {
+                SendMessageW(h, WM_SETFONT, (WPARAM)g_fontUI, TRUE);
+                g_fr.checked[i] = TRUE; /* 默认全部勾选 */
+                SetWindowSubclass(h, hover_proc, 1, 0);
+                g_fr.chk[i] = h;
+            }
+        }
+        int btnY = top + 5 * rowH + S(26);
+        int bw = S(104), bh = S(38), gap = S(12);
+        g_fr.skip = make_button(hwnd, ID_FR_SKIP, L"跳过", BK_QUIET, NULL);
+        g_fr.ok = make_button(hwnd, ID_FR_OK, L"确定", BK_PRIMARY, NULL);
+        MoveWindow(g_fr.skip, rc.right - right - bw * 2 - gap, btnY, bw, bh, TRUE);
+        MoveWindow(g_fr.ok, rc.right - right - bw, btnY, bw, bh, TRUE);
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        HBRUSH bg = CreateSolidBrush(COL_GROUND);
+        FillRect(hdc, &rc, bg);
+        DeleteObject(bg);
+        RECT t = { S(28), S(20), rc.right - S(28), S(52) };
+        draw_text(hdc, L"首次使用 · 快速设置", t, g_fontTitle, COL_INK,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        RECT sub = { S(28), S(56), rc.right - S(28), S(88) };
+        draw_text(hdc, L"选择要完成的操作（默认全部勾选），稍后可随时在开始菜单重新创建快捷方式。",
+                  sub, g_fontMeta, COL_INK_2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        RECT note = { S(28), S(358), rc.right - S(28), S(390) };
+        draw_text(hdc, L"提示：同时勾选「删除网易云音乐快捷方式」时，以删除为准；跳过则不改动系统。",
+                  note, g_fontMeta, COL_INK_3, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_DRAWITEM: {
+        DRAWITEMSTRUCT *di = (DRAWITEMSTRUCT *)lParam;
+        if (di->CtlID >= ID_FR_CHK0 && di->CtlID < ID_FR_CHK0 + 5) {
+            paint_fr_checkbox(di);
+            return TRUE;
+        }
+        if (di->CtlID == ID_FR_OK) {
+            Btn b = { g_fr.ok, L"确定", BK_PRIMARY };
+            paint_button_on(di, &b, COL_GROUND);
+            return TRUE;
+        }
+        if (di->CtlID == ID_FR_SKIP) {
+            Btn b = { g_fr.skip, L"跳过", BK_QUIET };
+            paint_button_on(di, &b, COL_GROUND);
+            return TRUE;
+        }
+        break;
+    }
+    case WM_COMMAND: {
+        int id = LOWORD(wParam);
+        if (id >= ID_FR_CHK0 && id < ID_FR_CHK0 + 5 && HIWORD(wParam) == BN_CLICKED) {
+            int idx = id - ID_FR_CHK0;
+            g_fr.checked[idx] = !g_fr.checked[idx];
+            InvalidateRect(g_fr.chk[idx], NULL, FALSE);
+            return 0;
+        }
+        if (id == ID_FR_OK || id == ID_FR_SKIP) {
+            if (id == ID_FR_OK && g_fr.out) fr_capture(g_fr.out);
+            g_fr.accepted = (id == ID_FR_OK);
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+    }
+    case WM_CLOSE:
+        g_fr.accepted = FALSE;
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+/* 首次使用弹窗：返回 TRUE 表示用户点了「确定」（choice 已填入）；跳过/关闭返回 FALSE。 */
+static BOOL prompt_first_run(FirstRunChoice *choice) {
+    memset(choice, 0, sizeof(*choice));
+    memset(&g_fr, 0, sizeof(g_fr));
+    g_fr.out = choice;
+    HINSTANCE hInst = GetModuleHandleW(NULL);
+    WNDCLASSW wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = FirstRunProc;
+    wc.hInstance = hInst;
+    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.lpszClassName = L"ChromaticCloudFirstRun";
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return FALSE;
+
+    update_dpi(NULL);
+    int ww = S(620), wh = S(440);
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    RECT rc = { 0, 0, ww, wh };
+    DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    DWORD exstyle = WS_EX_DLGMODALFRAME | WS_EX_TOPMOST;
+    AdjustWindowRectEx(&rc, style, FALSE, exstyle);
+    int fw = rc.right - rc.left, fh = rc.bottom - rc.top;
+    HWND hwnd = CreateWindowExW(exstyle, wc.lpszClassName, L"Chromatic Cloud · 首次使用",
+                                style | WS_VISIBLE, (sw - fw) / 2, (sh - fh) / 2, fw, fh,
+                                NULL, NULL, hInst, NULL);
+    if (!hwnd) return FALSE;
+
+    /* 深色标题栏（Win10 2004+ 属性 20，旧版 19） */
+    HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+    if (dwm) {
+        typedef HRESULT (WINAPI *FN_DwmSet)(HWND, DWORD, LPCVOID, DWORD);
+        FN_DwmSet set = (FN_DwmSet)(void *)GetProcAddress(dwm, "DwmSetWindowAttribute");
+        if (set) {
+            BOOL on = TRUE;
+            set(hwnd, 20, &on, sizeof(on));
+            set(hwnd, 19, &on, sizeof(on));
+        }
+        FreeLibrary(dwm);
+    }
+    ShowWindow(hwnd, SW_SHOW);
+    SetForegroundWindow(hwnd);
+    SetFocus(g_fr.chk[0]);
+
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0)) {
+        if (IsDialogMessageW(hwnd, &msg)) continue;
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    UnregisterClassW(wc.lpszClassName, hInst);
+    return g_fr.accepted;
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_CREATE: {
@@ -1137,7 +1906,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         g_hTarget = make_edit(hwnd, ID_EDIT_TARGET, L"", 0);
         g_hArgs = make_edit(hwnd, ID_EDIT_ARGS, L"", 0);
-        g_hDll = make_edit(hwnd, ID_EDIT_DLL, L"chromatic.dll", 0);
+        g_hDll = make_edit(hwnd, ID_EDIT_DLL, L"ChromaticCloud.dll", 0);
         g_hPoll = make_edit(hwnd, ID_EDIT_POLL, L"15", ES_NUMBER);
         g_hPid = make_edit(hwnd, ID_EDIT_PID, L"", ES_NUMBER);
 
@@ -1309,7 +2078,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 return 0;
             }
             if (!loader_is_64bit_image(cfg->target)) {
-                MessageBoxW(hwnd, L"该程序是 32 位，无法注入 64 位 chromatic.dll。",
+                MessageBoxW(hwnd, L"该程序是 32 位，无法注入 64 位 ChromaticCloud.dll。",
                             L"位数不匹配", MB_OK | MB_ICONERROR);
                 free(cfg);
                 return 0;
@@ -1386,25 +2155,29 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nCmdS
     setlocale(LC_ALL, ".UTF8");
 
     /* 一键模式（默认）：自动定位网易云音乐并后台注入，找不到路径才弹框。
-       --gui 打开完整设置界面；--help 查看说明。chromatic-loader.exe 控制台
+       --gui 打开完整设置界面；--help 查看说明。ChromaticCloudLoader.exe 控制台
        注入器仍保留在同目录，供需要精确控制的高级用户使用。 */
     {
-        int want_gui = 0, want_help = 0;
+        int want_gui = 0, want_help = 0, want_first_run = 0;
         wchar_t *ctx = NULL;
         wchar_t *tok = wcstok_s(lpCmdLine, L" \t", &ctx);
         while (tok) {
             if (_wcsicmp(tok, L"--gui") == 0 || _wcsicmp(tok, L"-g") == 0) want_gui = 1;
+            else if (_wcsicmp(tok, L"--firstrun") == 0) want_first_run = 1;
             else if (_wcsicmp(tok, L"--help") == 0 || _wcsicmp(tok, L"-h") == 0) want_help = 1;
             tok = wcstok_s(NULL, L" \t", &ctx);
         }
+        if (want_first_run) launcher_ini_set("first_run", "0");
         if (want_help) {
             MessageBoxW(NULL,
                         L"Chromatic Cloud 启动器\n\n"
-                        L"默认（无参数）：自动定位网易云音乐 → 后台注入 → 网易云关闭后自动退出。\n"
-                        L"未找到网易云时弹出提示，手动选择 cloudmusic.exe 并记住。\n\n"
-                        L"--gui    打开完整设置界面（手动选择目标 / 参数 / 附加进程）\n"
+                        L"默认（无参数）：静默定位网易云音乐 → 后台注入 → 网易云关闭后自动退出。\n"
+                        L"首次使用会询问是否创建快捷方式、替换网易云音乐图标、固定到任务栏等，\n"
+                        L"默认全部勾选；未找到网易云时才弹框让你选择 cloudmusic.exe 并记住。\n\n"
+                        L"--gui       打开完整设置界面（手动选择目标 / 参数 / 附加进程）\n"
+                        L"--firstrun  重新打开首次使用设置（重新创建快捷方式等）\n"
                         L"--help   显示本说明\n\n"
-                        L"控制台版注入器 chromatic-loader.exe 保留在同一目录，\n"
+                        L"控制台版注入器 ChromaticCloudLoader.exe 保留在同一目录，\n"
                         L"支持 --exe / --attach / --dll 等参数。",
                         L"用法", MB_OK | MB_ICONINFORMATION);
             return 0;

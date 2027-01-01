@@ -1,5 +1,5 @@
 /*
- * chromatic_loader.c - 中文控制台启动器（通用 x64）
+ * ChromaticCloudLoader.c - 中文控制台启动器（通用 x64）
  *
  * 编译（MSVC x64）：见 build_loader.bat
  */
@@ -13,13 +13,13 @@ static void print_help(void) {
     printf(
         "chromatic 启动器（控制台版）\n\n"
         "用法：\n"
-        "  chromatic-loader.exe [--exe <目标.exe>] [--args \"<参数>\"]\n"
-        "                       [--dll <chromatic.dll>] [--attach <PID>]\n"
+        "  ChromaticCloudLoader.exe [--exe <目标.exe>] [--args \"<参数>\"]\n"
+        "                       [--dll <ChromaticCloud.dll>] [--attach <PID>]\n"
         "                       [--no-watch] [--poll <毫秒>] [--help]\n\n"
         "选项：\n"
         "  --exe <路径>     启动目标程序并注入\n"
         "  --args <内容>    传给目标程序的命令行参数\n"
-        "  --dll <路径>     要注入的 DLL（默认：同目录 chromatic.dll）\n"
+        "  --dll <路径>     要注入的 DLL（默认：同目录 ChromaticCloud.dll）\n"
         "  --attach <PID>   注入到已运行的进程\n"
         "  --no-watch       不监视/注入子进程\n"
         "  --poll <毫秒>    子进程轮询间隔（默认 15）\n"
@@ -27,7 +27,7 @@ static void print_help(void) {
         "省略 --exe 与 --attach 时，读取同目录 config.ini：\n"
         "  target=C:\\Path\\To\\App.exe\n"
         "  args=\n"
-        "  dll=chromatic.dll\n"
+        "  dll=ChromaticCloud.dll\n"
         "  watch_children=1\n"
         "  poll_ms=15\n"
     );
@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
     char dll_arg[4096] = {0};
     char ini_target[4096] = {0};
     char ini_args[4096] = {0};
-    char ini_dll[4096] = "chromatic.dll";
+    char ini_dll[4096] = "ChromaticCloud.dll";
     int watch = 1;
     int poll_ms = 15;
     DWORD attach_pid = 0;
@@ -155,7 +155,7 @@ int main(int argc, char **argv) {
     if (!args_arg[0]) snprintf(args_arg, sizeof(args_arg), "%s", ini_args);
 
     if (!loader_is_64bit_image(target_path)) {
-        loader_log(LOG_ERR, "目标程序是 32 位，无法注入 64 位 chromatic.dll：%ls", target_path);
+        loader_log(LOG_ERR, "目标程序是 32 位，无法注入 64 位 ChromaticCloud.dll：%ls", target_path);
         return 1;
     }
 

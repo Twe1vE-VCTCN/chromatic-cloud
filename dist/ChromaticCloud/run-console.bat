@@ -16,9 +16,9 @@ if exist "%~dp0config.ini" (
   )
 )
 if not defined TARGET (
-  echo [chromatic] 未在 config.ini 中找到 target，请先运行 run.bat 让一键启动器自动定位，或在 --gui 界面中选择 cloudmusic.exe
+  echo [Chromatic Cloud] 未在 config.ini 中找到 target，请先运行 Chromatic Cloud.exe 自动定位，或加 --gui 在界面中选择 cloudmusic.exe
   pause
   exit /b 1
 )
-"%~dp0chromatic-loader.exe" --exe "%TARGET%"
+"%~dp0ChromaticCloudLoader.exe" --exe "%TARGET%"
 pause
