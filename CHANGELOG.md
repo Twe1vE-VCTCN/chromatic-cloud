@@ -5,6 +5,11 @@
 
 > Chromatic Cloud 仍在开发中，以下均为预发布版本。
 
+## [0.5.2] - 2027-01-03
+
+### 修复
+- 面板「插件源」里的链接点击后现在会用系统默认浏览器打开：宿主新增 `/api/app/open_url` 端点（`ShellExecuteW`，仅允许 http/https），`betterncm.app.openUrl` 与 cc-core 插件源链接都改为走该端点（此前 `window.open` 在内嵌 CEF 72 页面中无效）
+
 ## [0.5.1] - 2027-01-01
 
 ### 修复
@@ -65,6 +70,7 @@
 - 修复首屏 HTML 改写 hook 时机，预置 `symbols.json` 实现首次运行即热启动
 - 中文图形界面启动器、圆角云朵图标与示例角标脚本
 
+[0.5.2]: https://github.com/Twe1vE-VCTCN/chromatic-cloud/releases/tag/v0.5.2
 [0.5.1]: https://github.com/Twe1vE-VCTCN/chromatic-cloud/releases/tag/v0.5.1
 [0.5.0]: https://github.com/Twe1vE-VCTCN/chromatic-cloud/releases/tag/v0.5.0
 [0.4.4]: https://github.com/Twe1vE-VCTCN/chromatic-cloud/releases/tag/v0.4.4

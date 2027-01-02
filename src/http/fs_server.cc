@@ -30,6 +30,7 @@
 #include <commdlg.h>
 #include <objbase.h>
 #include <shlobj.h>
+#include <shellapi.h>
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -686,6 +687,30 @@ void handle_api(SOCKET s, const request &req) {
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     ok(std::to_string(pi.dwProcessId));
+    return;
+  }
+  if (p == "/api/app/open_url") {
+    // Open a URL in the user's default browser via ShellExecute. The embedded
+    // CEF 72 page has no popup/window-open handling, so external plugin
+    // sources and marketplace links must go through the host process.
+    std::wstring url = utils::utf8_to_wstring(query_param(q, "url"));
+    if (url.empty() || (url.rfind(L"http://", 0) != 0 && url.rfind(L"https://", 0) != 0)) {
+      fail("unsupported url scheme");
+      return;
+    }
+    // Strip control characters so the shell handler cannot be coaxed into
+    // executing a command string instead of a plain URL.
+    for (auto &ch : url) {
+      if (ch <= L' ' || ch == L'"' || ch == L'\'') ch = L' ';
+    }
+    HINSTANCE h = ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(h) <= 32) {
+      ELOGFMT(WARN, "[OPEN_URL] ShellExecute failed err={}", reinterpret_cast<INT_PTR>(h));
+      fail("ShellExecute failed");
+      return;
+    }
+    ELOGFMT(INFO, "[OPEN_URL] {} opened", utils::wstring_to_utf8(url));
+    ok();
     return;
   }
   if (p == "/api/app/open_file_dialog") {

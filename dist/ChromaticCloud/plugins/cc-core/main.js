@@ -419,6 +419,18 @@ function renderSources() {
     const r = row(s.name, "", "", "")
     r.style.setProperty("--cc-row-lamp", "var(--cc-lilac)")
     const a = el("a", { class: "cc-url", href: s.url, target: "_blank", rel: "noopener" }, s.url)
+    // The embedded CEF 72 page has no popup handling, so plain links don't
+    // open the browser. Route clicks through the host's open_url endpoint.
+    a.addEventListener("click", ev => {
+      ev.preventDefault()
+      const url = String(s.url || "")
+      if (!url) return
+      if (window.betterncm && window.betterncm.app && window.betterncm.app.openUrl) {
+        window.betterncm.app.openUrl(url)
+      } else {
+        window.betterncmFetch("/app/open_url?url=" + encodeURIComponent(url)).catch(() => {})
+      }
+    })
     r.appendChild(a)
     body.appendChild(r)
   }

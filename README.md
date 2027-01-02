@@ -19,8 +19,8 @@
 
 | 发行形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 安装版 | `ChromaticCloud-v0.5.1-Setup.exe` | 安装到当前用户目录（无需管理员权限），自动创建桌面与开始菜单快捷方式（名称均为 `Chromatic Cloud`），双击即可使用，并附带卸载程序 |
-| 便携版 | `ChromaticCloud-v0.5.1-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\Chromatic Cloud.exe`（或 `run.bat`）即可，无需安装 |
+| 安装版 | `ChromaticCloud-v0.5.2-Setup.exe` | 安装到当前用户目录（无需管理员权限），自动创建桌面与开始菜单快捷方式（名称均为 `Chromatic Cloud`），双击即可使用，并附带卸载程序 |
+| 便携版 | `ChromaticCloud-v0.5.2-Portable.zip` | 解压到任意目录，双击 `Chromatic Cloud\Chromatic Cloud.exe`（或 `run.bat`）即可，无需安装 |
 
 ### 网易云音乐专用包（开箱即用）
 
@@ -141,7 +141,7 @@ chrome.blink.add_blink_parse_html_manipulator(html => {
 xmake config --toolchain=msvc --mode=releasedbg --yes
 xmake b
 launcher\build_loader.bat                 # vswhere 自动定位 MSVC/SDK，编译一键启动器与控制台注入器
-python scripts\package-release.py 0.5.1   # 生成 Portable.zip 与 Setup.exe（需 Inno Setup 6）
+python scripts\package-release.py 0.5.2   # 生成 Portable.zip 与 Setup.exe（需 Inno Setup 6）
 ```
 
 核心 DLL 位于 `build/windows/x64/releasedbg/ChromaticCloud.dll`；`scripts/rebuild.ps1` 可一键完成编译并同步二进制到 `dist/ChromaticCloud/`。GitHub Actions 中 `Build` 在推送 `main` 时验证编译，`Release` 在创建 Release（或手动 dispatch）时自动编译、打包并上传安装包。

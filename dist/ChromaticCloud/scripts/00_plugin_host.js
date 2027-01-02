@@ -4,7 +4,7 @@
 // resources into the NetEase Cloud Music main document.
 import { chrome, fs, infra } from "chromatic"
 
-const CHROMATIC_CLOUD_VERSION = "0.5.1"
+const CHROMATIC_CLOUD_VERSION = "0.5.2"
 const BETTERNCM_COMPAT_VERSION = "1.3.4"
 
 // Plugin market source list from BetterNCM 1.3.4 (commit e89db61, "换源").
@@ -46,7 +46,7 @@ const RUNTIME_BOOTSTRAP = String.raw`
   var apiBase = meta.apiBase || "";
   var apiKey = meta.apiKey || "";
   var bnmVersion = meta.bnmVersion || "1.3.4";
-  var ccVersion = meta.version || "0.5.1";
+  var ccVersion = meta.version || "0.5.2";
 
   // CEF 72 (Chromium 72) lacks these ES2022 helpers used by some plugins.
   if (typeof window.structuredClone !== "function") {
@@ -735,7 +735,20 @@ const RUNTIME_BOOTSTRAP = String.raw`
       return parts.length > 3 ? parts.slice(3).join(".") : "";
     },
     openUrl: function (url) {
-      try { window.open(String(url || ""), "_blank"); } catch (err) {}
+      url = String(url || "");
+      if (!url) return;
+      // The embedded CEF 72 page has no popup handling, so window.open is a
+      // no-op here. Ask the host to open the default browser instead, and
+      // keep window.open only as a last-resort fallback.
+      try {
+        betterncmFetch("/app/open_url?url=" + e(url)).then(function (r) {
+          if (r.status !== 200) throw new Error("open_url " + r.status);
+        }).catch(function () {
+          try { window.open(url, "_blank"); } catch (err2) {}
+        });
+        return;
+      } catch (err) {}
+      try { window.open(url, "_blank"); } catch (err2) {}
     },
     getPlayingSong: function () { return playingSongObject(); },
     getPlaying: function () { return playingSongObject(); },
